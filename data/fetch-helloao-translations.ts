@@ -437,7 +437,7 @@ async function main() {
   if (failures.length) console.log(`   ⚠ failures: ${failures.join(", ")}`)
   console.log(`   📁 ${TEMP_BIBLE}`)
   console.log(
-    `\n   Next: bun run data/build-store-upload.ts  (repackages for R2 upload)\n`
+    `\n   Next: bun run data/build-store-upload.ts  (repackages for the bible-store release)\n`
   )
   if (failures.length) process.exit(1)
 }

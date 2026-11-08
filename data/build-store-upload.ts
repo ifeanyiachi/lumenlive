@@ -5,11 +5,17 @@
  *   store-upload/bible-translations/manifest.json        — catalog the app fetches
  *   store-upload/bible-translations/<slug>.db.zst        — one compressed DB per translation
  *
- * Upload the `bible-translations/` folder to the R2 bucket root so the files
- * serve at /bible-translations/manifest.json and /bible-translations/<slug>.db.zst
- * — the paths the app's downloader expects (see `MANIFEST_URL` in
- * `src-tauri/src/commands/resource_store.rs`). Everything lives under this one
- * prefix, so future translations just drop into the same folder.
+ * Publish every file in `bible-translations/` as an asset of the fixed-tag
+ * `bible-store` GitHub release, so they serve at
+ * .../releases/download/bible-store/manifest.json and .../<slug>.db.zst — the
+ * URLs the app's downloader expects (see `MANIFEST_URL` in
+ * `src-tauri/src/commands/resource_store.rs`). Release assets are a flat
+ * namespace, so file names (not folders) carry the identity; future
+ * translations just add assets to the same release.
+ *
+ * The tag is pinned (never `latest`) and the release must NOT be marked
+ * "latest": the app updater reads `releases/latest/download/latest.json`, so a
+ * data release flagged latest would break updates.
  *
  * This hosts every OPEN-LICENSED translation present in temp-bible/ (public
  * domain plus CC BY / BY-SA / BY-ND — we redistribute verbatim text, so BY-ND is
@@ -43,14 +49,19 @@ import { join } from "node:path"
 const DATA_DIR = import.meta.dir
 // temp-bible/ lives at the repo root (produced by the per-translation export).
 const SRC = join(DATA_DIR, "..", "temp-bible")
-// One self-contained folder: manifest.json + <slug>.db.zst side by side. This
-// whole folder maps to the /bible-translations/ prefix on R2.
-const R2_PREFIX = "bible-translations"
-const OUT_DIR = join(DATA_DIR, "store-upload", R2_PREFIX)
+// One self-contained folder: manifest.json + <slug>.db.zst side by side. Every
+// file in it becomes one asset on the `bible-store` release.
+const OUT_DIR = join(DATA_DIR, "store-upload", "bible-translations")
 
 const MANIFEST_VERSION = 1
 const RESOURCE_SCHEMA_VERSION = 1
-const CDN_BASE = "https://pub-82480c48c8b84f8ca5162b8d42bd99d0.r2.dev"
+const GITHUB_REPO = "ifeanyiachi/lumenlive"
+/**
+ * Fixed release tag the store is published under. Changing it strands every
+ * installed app, whose `MANIFEST_URL` is compiled in.
+ */
+const RELEASE_TAG = "bible-store"
+const STORE_BASE = `https://github.com/${GITHUB_REPO}/releases/download/${RELEASE_TAG}`
 
 /**
  * Fallback license name per abbreviation, for older index entries that predate
@@ -195,7 +206,7 @@ function main() {
         ...(t.attribution ? { attribution: t.attribution } : {}),
       },
       schemaVersion: RESOURCE_SCHEMA_VERSION,
-      url: `${CDN_BASE}/${R2_PREFIX}/${t.slug}.db.zst`,
+      url: `${STORE_BASE}/${t.slug}.db.zst`,
       sha256,
       bytes: bytes.length,
     })
@@ -229,11 +240,17 @@ function main() {
     `\n✅ Wrote manifest.json — ${resources.length} open-licensed resources hosted`
   )
   console.log(`   📁 ${OUT_DIR}`)
+  // `--latest=false` matters: the updater reads releases/latest, which must
+  // stay pointed at the newest app release.
+  console.log(`\n   Publish to the '${RELEASE_TAG}' GitHub release:`)
   console.log(
-    `\n   Upload the '${R2_PREFIX}/' folder to the R2 bucket root so the files serve at`
+    `   (first time) gh release create ${RELEASE_TAG} --repo ${GITHUB_REPO} --latest=false --title "Bible store" --notes "Bible translation store data"`
   )
   console.log(
-    `   ${CDN_BASE}/${R2_PREFIX}/manifest.json and ${CDN_BASE}/${R2_PREFIX}/<slug>.db.zst\n`
+    `   gh release upload ${RELEASE_TAG} --repo ${GITHUB_REPO} --clobber ${OUT_DIR}/*`
+  )
+  console.log(
+    `   Serves at ${STORE_BASE}/manifest.json and ${STORE_BASE}/<slug>.db.zst\n`
   )
 }
 

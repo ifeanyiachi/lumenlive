@@ -1,6 +1,7 @@
 /**
  * Downloads Bible source data: a pre-built zip of the bundled open/public-domain
- * translations from Cloudflare R2, plus the cross-references dataset from openbible.info.
+ * translations from the `bible-store` GitHub release, plus the cross-references
+ * dataset from openbible.info.
  *
  * Run: bun run data/download-sources.ts
  */
@@ -13,9 +14,11 @@ const DATA_DIR = import.meta.dir
 const SOURCES_DIR = join(DATA_DIR, "sources")
 const CROSS_REFS_DIR = join(DATA_DIR, "cross-refs")
 
-// Pre-built zip of the bundled translations, hosted on Cloudflare R2.
+// Pre-built zip of the bundled translations, an asset on the fixed-tag
+// `bible-store` release (not `latest`, which tracks app releases). `fetch`
+// follows GitHub's redirect to its asset CDN.
 const SOURCES_ZIP_URL =
-  "https://pub-82480c48c8b84f8ca5162b8d42bd99d0.r2.dev/bible-sources.zip"
+  "https://github.com/ifeanyiachi/lumenlive/releases/download/bible-store/bible-sources.zip"
 
 const EXPECTED_TRANSLATIONS = [
   "KJV.json",
@@ -75,14 +78,14 @@ async function downloadSourcesZip(): Promise<void> {
   await downloadFile(SOURCES_ZIP_URL, zipDest)
 
   // Validate that we got a real zip and not an HTML error page (happens if the
-  // URL is wrong or the R2 bucket's public access is disabled).
+  // URL is wrong or the release asset is missing).
   const head = new Uint8Array(await Bun.file(zipDest).slice(0, 4).arrayBuffer())
   if (!isZip(head)) {
     await rm(zipDest, { force: true })
     throw new Error(
       "The download URL returned a non-zip response (likely an HTML page). " +
-        "Verify SOURCES_ZIP_URL is correct and that the R2 bucket's public " +
-        "access is enabled."
+        "Verify SOURCES_ZIP_URL is correct and that bible-sources.zip is " +
+        "uploaded to the bible-store release."
     )
   }
 

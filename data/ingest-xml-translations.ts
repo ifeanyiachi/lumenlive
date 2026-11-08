@@ -14,7 +14,7 @@
  *   5. Merges/updates its entry in temp-bible/index.json (existing entries kept).
  *
  * After this, run `bun run data/build-store-upload.ts` to repackage
- * temp-bible/ into data/store-upload/bible-translations/ for R2 upload.
+ * temp-bible/ into data/store-upload/bible-translations/ for the bible-store release.
  *
  * Book identity comes from the numeric book index (1..66 = standard Protestant
  * order), NOT the file's book-name attribute, so names/abbreviations stay
@@ -571,7 +571,7 @@ function main() {
   )
   console.log(`   📁 ${TEMP_BIBLE}`)
   console.log(
-    `\n   Next: bun run data/build-store-upload.ts  (repackages for R2 upload)\n`
+    `\n   Next: bun run data/build-store-upload.ts  (repackages for the bible-store release)\n`
   )
 }
 

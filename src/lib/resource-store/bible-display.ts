@@ -8,8 +8,8 @@
  * This module supplies that chrome for the translations we ship, keyed by
  * abbreviation (case-insensitive).
  *
- * Pure data + lookup, no I/O. Unknown translations (e.g. a future one added to
- * R2 that isn't listed here) degrade gracefully: `bibleDisplayMeta` returns a
+ * Pure data + lookup, no I/O. Unknown translations (e.g. a future one added to the
+ * store that isn't listed here) degrade gracefully: `bibleDisplayMeta` returns a
  * deterministic fallback color and leaves `verses`/`description` undefined, so
  * a card still renders title + language + size + install action.
  *

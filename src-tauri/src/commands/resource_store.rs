@@ -33,14 +33,22 @@ const PROGRESS_EVENT: &str = "store:progress";
 
 /// URL of the store catalog manifest (JSON). Fetched in Rust so it isn't subject
 /// to the webview CSP; validated against [`ALLOWED_HOSTS`] like any download.
+///
+/// Served as an asset of the fixed-tag `bible-store` GitHub release (published
+/// by `data/build-store-upload.ts`). The tag is deliberately pinned rather than
+/// `releases/latest`, which tracks app releases and would move under us.
 const MANIFEST_URL: &str =
-    "https://pub-82480c48c8b84f8ca5162b8d42bd99d0.r2.dev/bible-translations/manifest.json";
+    "https://github.com/ifeanyiachi/lumenlive/releases/download/bible-store/manifest.json";
 
-/// Hosts the store is allowed to download from. Validating the URL host against
-/// this list stops a tampered manifest from pointing downloads at an arbitrary
-/// origin (SSRF / drive-by). Matches the R2 bucket already used to distribute
-/// Bible source data.
-const ALLOWED_HOSTS: &[&str] = &["pub-82480c48c8b84f8ca5162b8d42bd99d0.r2.dev"];
+/// Hosts the store is allowed to download from — checked on the initial URL
+/// *and* every redirect hop, so a tampered manifest can't point downloads at an
+/// arbitrary origin (SSRF / drive-by). GitHub release downloads 302 from
+/// `github.com` to a signed URL on one of its asset CDN hosts.
+const ALLOWED_HOSTS: &[&str] = &[
+    "github.com",
+    "release-assets.githubusercontent.com",
+    "objects.githubusercontent.com",
+];
 
 /// Request to install one Bible translation, built by the frontend from a
 /// validated catalog manifest entry.
@@ -95,10 +103,35 @@ fn validate_url(raw: &str) -> Result<(), String> {
         return Err("download url must use https".to_string());
     }
     match parsed.host_str() {
-        Some(host) if ALLOWED_HOSTS.contains(&host) => Ok(()),
+        Some(host) if is_allowed_host(host) => Ok(()),
         Some(host) => Err(format!("host '{host}' is not an allowed store host")),
         None => Err("download url has no host".to_string()),
     }
+}
+
+fn is_allowed_host(host: &str) -> bool {
+    ALLOWED_HOSTS.contains(&host.to_ascii_lowercase().as_str())
+}
+
+/// HTTP client that only follows HTTPS redirects to allow-listed hosts. Needed
+/// because GitHub release assets always redirect off `github.com`; without the
+/// per-hop check the initial-URL validation alone could be bounced elsewhere.
+fn client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent("LumenLive (+https://github.com/ifeanyiachi/lumenlive)")
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let url = attempt.url();
+            let ok = url.scheme() == "https" && url.host_str().is_some_and(is_allowed_host);
+            if !ok {
+                attempt.error("redirected to a host that is not an allowed store host")
+            } else if attempt.previous().len() > 10 {
+                attempt.error("too many redirects")
+            } else {
+                attempt.follow()
+            }
+        }))
+        .build()
+        .map_err(|e| format!("http client init failed: {e}"))
 }
 
 /// A filesystem-safe stem derived from a resource id (defensive; ids are slugs).
@@ -129,7 +162,9 @@ fn hex_encode(bytes: &[u8]) -> String {
 #[tauri::command]
 pub async fn store_fetch_manifest() -> Result<String, String> {
     validate_url(MANIFEST_URL)?;
-    let response = reqwest::get(MANIFEST_URL)
+    let response = client()?
+        .get(MANIFEST_URL)
+        .send()
         .await
         .map_err(|e| format!("fetch manifest failed: {e}"))?;
     if !response.status().is_success() {
@@ -175,7 +210,9 @@ pub async fn store_install_bible(
     let final_path = dir.join(&file_name);
 
     // ── Download (streamed) with progress + running SHA-256 ──
-    let response = reqwest::get(&request.url)
+    let response = client()?
+        .get(&request.url)
+        .send()
         .await
         .map_err(|e| format!("download failed: {e}"))?;
     if !response.status().is_success() {
@@ -349,4 +386,34 @@ pub fn store_list_installed(app: AppHandle) -> Result<Vec<InstalledTranslation>,
     Ok(InstalledRegistry::load(&registry_path)
         .map_err(|e| e.to_string())?
         .translations)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manifest_url_is_allowed() {
+        assert!(validate_url(MANIFEST_URL).is_ok());
+    }
+
+    #[test]
+    fn accepts_github_release_asset_hosts() {
+        assert!(validate_url(
+            "https://github.com/ifeanyiachi/lumenlive/releases/download/bible-store/web.db.zst"
+        )
+        .is_ok());
+        assert!(is_allowed_host("release-assets.githubusercontent.com"));
+        assert!(is_allowed_host("objects.githubusercontent.com"));
+        assert!(is_allowed_host("GitHub.com"));
+    }
+
+    #[test]
+    fn rejects_non_https_and_foreign_hosts() {
+        assert!(validate_url("http://github.com/x/y/releases/download/t/a.db.zst").is_err());
+        assert!(validate_url("https://evil.example.com/web.db.zst").is_err());
+        assert!(validate_url("https://github.com.evil.example/web.db.zst").is_err());
+        // The retired R2 bucket is no longer a store host.
+        assert!(validate_url("https://pub-82480c48c8b84f8ca5162b8d42bd99d0.r2.dev/x").is_err());
+    }
 }

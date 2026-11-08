@@ -29,7 +29,7 @@ const BUILT_MANIFEST = {
         distribution: "bundled-free",
       },
       schemaVersion: 1,
-      url: "https://pub-82480c48c8b84f8ca5162b8d42bd99d0.r2.dev/store/bibles/spa-rv1909.db.zst",
+      url: "https://github.com/ifeanyiachi/lumenlive/releases/download/bible-store/spa-rv1909.db.zst",
       sha256:
         "ad281f49e8f3e160569fc3346bfc8421e0a361d5e0718c97d2b12b3d35046865",
       bytes: 1516067,

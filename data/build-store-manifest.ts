@@ -5,9 +5,13 @@
  *   store-artifacts/store/bibles/<slug>.db.zst   — one standalone, zstd-compressed
  *                                                   SQLite DB per free translation
  *
- * Upload the whole `store-artifacts/store/` tree to the R2 bucket root so the
- * files land at `/store/manifest.json` and `/store/bibles/<slug>.db.zst` — the
- * exact paths the Rust downloader (`commands/resource_store.rs`) expects.
+ * NOTE: superseded for publishing by `data/build-store-upload.ts`, whose
+ * manifest is the one the app fetches (`MANIFEST_URL` in
+ * `commands/resource_store.rs`). The store is hosted as flat assets on the
+ * fixed-tag `bible-store` GitHub release; don't upload this script's output
+ * there — same-named assets would clobber the real catalog and its hashes. The
+ * `.db.zst` URLs it writes point at that release only so the output stays a
+ * well-formed manifest for local testing.
  *
  * Run: bun run data/build-store-manifest.ts
  * Prereq: bun run data/download-sources.ts  (populates data/sources/*.json)
@@ -46,8 +50,9 @@ const OUT_BIBLES = join(OUT_STORE, "bibles")
 const MANIFEST_VERSION = 1
 /** Per-resource data-schema version — must match `SUPPORTED_RESOURCE_SCHEMA`. */
 const RESOURCE_SCHEMA_VERSION = 1
-/** The R2 bucket root the artifacts are published under. */
-const CDN_BASE = "https://pub-82480c48c8b84f8ca5162b8d42bd99d0.r2.dev"
+/** The GitHub release the artifacts are published under (flat asset names). */
+const STORE_BASE =
+  "https://github.com/ifeanyiachi/lumenlive/releases/download/bible-store"
 
 type Distribution = "bundled-free" | "byo-import"
 
@@ -59,7 +64,7 @@ interface License {
 }
 
 interface StoreTranslation {
-  /** Stable slug — the manifest id, file stem, and R2 key. */
+  /** Stable slug — the manifest id, file stem, and release asset name. */
   slug: string
   abbreviation: string
   title: string
@@ -521,7 +526,7 @@ function main() {
 
     resources.push({
       ...base,
-      url: `${CDN_BASE}/store/bibles/${meta.slug}.db.zst`,
+      url: `${STORE_BASE}/${meta.slug}.db.zst`,
       sha256,
       bytes,
     })
@@ -547,10 +552,10 @@ function main() {
   )
   console.log(`   📁 ${OUT_STORE}`)
   console.log(
-    `\n   Publish: upload the contents of ${OUT_STORE}/ to the R2 bucket root`
+    `\n   Local build only — publish via data/build-store-upload.ts, which owns`
   )
   console.log(
-    `   so they serve at ${CDN_BASE}/store/manifest.json and /store/bibles/*.db.zst\n`
+    `   the 'bible-store' release (uploading these would clobber its assets)\n`
   )
 }
 

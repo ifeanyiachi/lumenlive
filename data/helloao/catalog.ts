@@ -4,7 +4,7 @@
  * already-bundled KJV. ~59 translations across ~20 languages.
  *
  * Each entry drives one download → standalone DB → `<slug>.db.zst`. `slug` is
- * the stable identity: manifest id + file stem + R2 key, so never rename one.
+ * the stable identity: manifest id + file stem + release asset name, so never rename one.
  * Slugs are the lowercased helloao id, which keeps them unique and free of any
  * collision with the XML-ingested slugs (kjv, web, dby, …).
  *
@@ -16,7 +16,7 @@
 export interface CatalogEntry {
   /** bible.helloao.org id, used to fetch `/api/<helloaoId>/complete.json`. */
   helloaoId: string
-  /** Stable manifest id / file stem / R2 key (lowercased helloao id). */
+  /** Stable manifest id / file stem / release asset name (lowercased helloao id). */
   slug: string
   abbreviation: string
   title: string
