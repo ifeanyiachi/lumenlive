@@ -290,6 +290,12 @@ const PREVIOUS_VERSE_PHRASES: &[&str] = &[
 /// advance the screen (dominance guard).
 const MAX_NAV_WORDS: usize = 7;
 
+/// Maximum words in a trailing sentence honoured as a relative verse step when
+/// the whole utterance is too long to be a command ("…in the house. Next
+/// verse."). Tighter than [`MAX_NAV_WORDS`]: the sentence has to be the bare
+/// instruction, not a clause of the sermon.
+const MAX_TRAILING_NAV_WORDS: usize = 4;
+
 /// Direction of a spoken navigation command. The verse to step *from* is the
 /// frontend's live selection, so this carries only which way to move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -400,6 +406,15 @@ pub struct SlideCommand {
     pub direction: NavDirection,
     /// How many slides to move (1 for a plain "next slide").
     pub count: u32,
+}
+
+/// The last sentence of `text` (split on `.`, `!`, `?`), trimmed, if any.
+fn last_sentence(text: &str) -> Option<&str> {
+    text.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '.' | '!' | '?'))
+        .rsplit(['.', '!', '?'])
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
 }
 
 /// Whitespace-delimited whole-word membership test (so "back" does not match
@@ -548,14 +563,21 @@ impl DirectDetector {
         let cleaned = clean_transcript(text);
         let lower = cleaned.to_lowercase();
 
-        // Dominance guard: a command is a short, standalone utterance, not a
-        // sentence of preaching that happens to name a verse.
-        if lower.split_whitespace().count() > MAX_NAV_WORDS {
-            return None;
-        }
         // A real book reference is a jump the main detector owns.
         if !self.matcher.find_books(&cleaned).is_empty() {
             return None;
+        }
+        // Dominance guard: a command is a short, standalone utterance, not a
+        // sentence of preaching that happens to name a verse.
+        if lower.split_whitespace().count() > MAX_NAV_WORDS {
+            // Endpointing often glues a command onto the reading before it
+            // ("…he was in the house. Next verse."). Honour a short trailing
+            // sentence, but only as a relative step: a trailing "…from verse
+            // 1." is far more often a mention than a jump.
+            return last_sentence(&cleaned)
+                .filter(|s| s.split_whitespace().count() <= MAX_TRAILING_NAV_WORDS)
+                .and_then(|s| self.detect_verse_command(s))
+                .filter(|c| matches!(c, VerseCommand::Relative { .. }));
         }
         // Chapter navigation is not a verse-step command.
         if contains_word(&lower, "chapter") {
@@ -771,7 +793,24 @@ impl DirectDetector {
         for book_match in effective_matches {
             if let Some(verse_ref) = parser::parse_reference(text, book_match) {
                 // Resolve any partial references using context
-                let resolved = self.context.resolve(&verse_ref);
+                let mut resolved = self.context.resolve(&verse_ref);
+
+                // "Romans verse 28": the parser defaults the unspoken chapter
+                // to 1, which `resolve` can't override. Prefer the chapter the
+                // speaker is already in; with no such context, keep 1 but score
+                // below the auto-queue bar so the guess stays panel-only.
+                let chapter_defaulted = verse_ref.verse_start > 0
+                    && text[book_match.end..]
+                        .trim_start_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation())
+                        .to_lowercase()
+                        .starts_with("verse");
+                let mut chapter_from_context = false;
+                if chapter_defaulted {
+                    if let Some(chapter) = self.context.chapter_for(resolved.book_number) {
+                        resolved.chapter = chapter;
+                        chapter_from_context = true;
+                    }
+                }
 
                 // Skip if we couldn't resolve to a meaningful reference
                 if resolved.book_number == 0 || resolved.chapter == 0 {
@@ -825,7 +864,14 @@ impl DirectDetector {
                 // Full reference — also clear any pending incomplete
                 self.incomplete = None;
 
-                let confidence = compute_confidence(&resolved, &verse_ref);
+                let confidence = if chapter_from_context {
+                    // Same footing as a chapter filled in by context.
+                    compute_confidence(&resolved, &VerseRef { chapter: 0, ..verse_ref.clone() })
+                } else if chapter_defaulted {
+                    DEFAULTED_CHAPTER_CONFIDENCE
+                } else {
+                    compute_confidence(&resolved, &verse_ref)
+                };
                 let snippet = extract_snippet(text, book_match.start, book_match.end);
 
                 let detection = Detection::direct(resolved.clone(), confidence, snippet);
@@ -879,6 +925,13 @@ impl Default for DirectDetector {
     }
 }
 
+
+/// Confidence for "Book verse N" with no chapter spoken and no context to
+/// supply one — the chapter is a parser default of 1. Deliberately below the
+/// merger's 0.65 auto-queue threshold (and the frontend's 0.9 preview gate):
+/// the reference still lists in the panel, but a guessed chapter never takes
+/// the queue or the screen on its own.
+const DEFAULTED_CHAPTER_CONFIDENCE: f64 = 0.6;
 
 /// Compute a confidence score for the detection.
 /// Full explicit references (book + chapter + verse) get 1.0.
@@ -1169,6 +1222,86 @@ mod tests {
         assert_eq!(results[0].verse_ref.book_name, "Philippians");
         assert_eq!(results[0].verse_ref.chapter, 4);
         assert_eq!(results[0].verse_ref.verse_start, 13);
+    }
+
+    #[test]
+    fn test_defaulted_chapter_uses_context_chapter() {
+        let mut detector = DirectDetector::new();
+        detector.detect("Turn to Romans 8:1");
+        let results = detector.detect("Romans verse 28");
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].verse_ref.chapter, 8);
+        assert_eq!(results[0].verse_ref.verse_start, 28);
+        assert!(results[0].confidence >= 0.9);
+    }
+
+    #[test]
+    fn test_defaulted_chapter_without_context_is_low_confidence() {
+        // No chapter spoken and none in context: still listed as 1:N, but
+        // below the 0.65 auto-queue threshold so it never queues itself.
+        let mut detector = DirectDetector::new();
+        let results = detector.detect("Genesis verse 10");
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].verse_ref.chapter, 1);
+        assert_eq!(results[0].verse_ref.verse_start, 10);
+        assert!(results[0].confidence < 0.65);
+    }
+
+    #[test]
+    fn test_transcript_everyday_words_are_not_books() {
+        // Exact FINALs from a live service transcript (2026-11-05) that were
+        // auto-queued as Hosea 1:1 and James 1:1 via the fuzzy fallback.
+        let mut detector = DirectDetector::new();
+        detector.detect("Mark chapter 2, verse 1. You read this one now yourself.");
+        for text in [
+            "There was news spreading everywhere that he was in the house. Next verse.",
+            "So don't think of Jesus as a broke Pharaoh hanging on a tree somewhere. No. Really came from verse 1. You see the whole story. Really came from verse 1.",
+        ] {
+            let results = detector.detect(text);
+            assert!(
+                results
+                    .iter()
+                    .all(|r| r.verse_ref.book_name != "Hosea" && r.verse_ref.book_name != "James"),
+                "false book match for {text:?}: {results:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_verse_command_trailing_next_verse() {
+        // Live transcript (2026-11-05): the command arrived glued to the reading.
+        let detector = DirectDetector::new();
+        let cmd = detector.detect_verse_command(
+            "There was news spreading everywhere that he was in the house. Next verse.",
+        );
+        assert_eq!(
+            cmd,
+            Some(VerseCommand::Relative { direction: NavDirection::Next, count: 1 })
+        );
+    }
+
+    #[test]
+    fn test_verse_command_trailing_sentence_guards() {
+        let detector = DirectDetector::new();
+        // A trailing absolute "verse N" is a mention, not a jump.
+        assert_eq!(
+            detector.detect_verse_command(
+                "So don't think of Jesus as a broke Pharaoh hanging on a tree. Really came from verse 1."
+            ),
+            None
+        );
+        // Trailing sentence too long to be a bare instruction.
+        assert_eq!(
+            detector.detect_verse_command(
+                "We will read this together church. Then we go to the next verse after that."
+            ),
+            None
+        );
+        // A book anywhere in the utterance belongs to the main detector.
+        assert_eq!(
+            detector.detect_verse_command("Turn with me to Mark chapter 2 and read along. Next verse."),
+            None
+        );
     }
 
     // ========== Translation Command Detection Tests ==========

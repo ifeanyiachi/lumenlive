@@ -28,9 +28,16 @@ pub struct MergedDetection {
 /// is kept because it has higher trust (confidence >= 0.90).
 ///
 /// # Auto-queue
-/// High-confidence results are marked `auto_queued = true` so the UI
-/// can display them immediately. A cooldown timer prevents flooding
-/// the user with too many auto-displayed results.
+/// High-confidence **direct** references are marked `auto_queued = true` so
+/// the UI can stage them immediately. A cooldown timer prevents flooding the
+/// user with too many auto-displayed results.
+///
+/// Semantic hits are never auto-queued. This mirrors the frontend routing
+/// policy (`shouldAutoQueue` in `src/lib/detection/detection-routing.ts`):
+/// meaning-matches are panel-only suggestions. Flagging them here used to
+/// arm the shared cooldown for results the UI then ignored, which could
+/// swallow a real spoken reference arriving right after — and made the
+/// transcript log report `auto_q=true` for verses that were never queued.
 pub struct DetectionMerger {
     confidence_threshold: f64,
     auto_queue_threshold: f64,
@@ -54,7 +61,8 @@ impl DetectionMerger {
     /// 2. Dedup: if direct and semantic found the same verse, keep direct.
     /// 3. Sort by confidence descending.
     /// 4. Drop anything below `confidence_threshold`.
-    /// 5. Mark `auto_queued = true` for items above `auto_queue_threshold`.
+    /// 5. Mark `auto_queued = true` for direct references above
+    ///    `auto_queue_threshold` (semantic hits are never auto-queued).
     /// 6. Apply cooldown: if last auto-display was < `cooldown_ms` ago,
     ///    don't auto-queue.
     pub fn merge(
@@ -100,8 +108,9 @@ impl DetectionMerger {
 
         let mut results = Vec::with_capacity(all.len());
         for detection in all {
-            let auto_queued =
-                detection.confidence >= self.auto_queue_threshold && cooldown_ok;
+            let auto_queued = matches!(detection.source, DetectionSource::DirectReference)
+                && detection.confidence >= self.auto_queue_threshold
+                && cooldown_ok;
             if auto_queued {
                 self.last_auto_display = Some(now);
             }
@@ -299,6 +308,27 @@ mod tests {
         assert_eq!(results.len(), 1);
         // 0.50 < 0.65 auto_queue_threshold
         assert!(!results[0].auto_queued);
+    }
+
+    /// Semantic hits are panel-only (see the struct docs): even far above the
+    /// threshold they are not flagged, and they must not arm the cooldown that
+    /// gates the next spoken reference. Regression from a live transcript where
+    /// three semantic hits per utterance were flagged `auto_q=true`.
+    #[test]
+    fn test_merger_semantic_never_auto_queues_or_arms_cooldown() {
+        let mut merger = DetectionMerger::new();
+
+        let semantic = vec![
+            make_detection(40, "Matthew", 9, 27, 1.0, DetectionSource::Semantic { similarity: 1.0 }),
+            make_detection(40, "Matthew", 20, 30, 0.87, DetectionSource::Semantic { similarity: 0.87 }),
+        ];
+        let first = merger.merge(vec![], semantic);
+        assert_eq!(first.len(), 2);
+        assert!(first.iter().all(|m| !m.auto_queued));
+
+        let direct = vec![make_detection(41, "Mark", 2, 1, 1.0, DetectionSource::DirectReference)];
+        let second = merger.merge(direct, vec![]);
+        assert!(second[0].auto_queued, "direct hit must not be blocked by a semantic merge");
     }
 
     #[test]

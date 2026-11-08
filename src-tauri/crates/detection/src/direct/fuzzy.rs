@@ -1,4 +1,5 @@
 use super::books::BOOKS;
+use super::parser::parse_spoken_number;
 
 /// A fuzzy match of a Bible book name found in text.
 #[derive(Debug, Clone)]
@@ -53,18 +54,36 @@ fn max_distance_for(name: &str) -> usize {
     }
 }
 
+/// Whether `word` (lowercase, punctuation-trimmed) introduces a chapter:
+/// "4", "4:13", "chapter", or a spoken number like "four".
+fn starts_chapter(word: &str) -> bool {
+    word.starts_with(|c: char| c.is_ascii_digit())
+        || word == "chapter"
+        || parse_spoken_number(word).is_some_and(|n| n > 0)
+}
+
 /// Find Bible book names in text using fuzzy (Levenshtein) matching.
 ///
 /// Each whitespace-delimited token (and each consecutive pair of tokens for
 /// multi-word book names like "1 Corinthians" or "Song of Solomon") is
 /// compared against all 66 canonical book names. A match is returned when
 /// the edit distance is within the allowed threshold.
+///
+/// Two guards keep everyday words from becoming books (live-transcript false
+/// positives: "in the house. Next verse." → Hosea 1:1, "came from verse 1" →
+/// James 1:1):
+/// - Tokens are trimmed of surrounding punctuation, so `"house."` is compared
+///   as `"house"` rather than gaining an edit that happens to land on "hosea".
+/// - A near-miss is only accepted when a chapter follows it — a digit, a
+///   spoken number, or the word "chapter". A misheard book name is only worth
+///   rescuing when the speaker is clearly citing a reference.
 pub fn fuzzy_find_books(text: &str) -> Vec<FuzzyMatch> {
     let mut matches: Vec<FuzzyMatch> = Vec::new();
     let text_lower = text.to_lowercase();
 
-    // Collect word spans: (start_byte, end_byte, word_lowercase)
-    let words: Vec<(usize, usize, String)> = {
+    // Collect word spans: (start_byte, end_byte) into `text_lower`,
+    // punctuation-trimmed.
+    let words: Vec<(usize, usize)> = {
         let mut v = Vec::new();
         let mut i = 0;
         let bytes = text_lower.as_bytes();
@@ -74,12 +93,20 @@ pub fn fuzzy_find_books(text: &str) -> Vec<FuzzyMatch> {
                 i += 1;
                 continue;
             }
-            let start = i;
+            let mut start = i;
             while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
                 i += 1;
             }
-            let word = text_lower[start..i].to_string();
-            v.push((start, i, word));
+            let mut end = i;
+            while start < end && bytes[start].is_ascii_punctuation() {
+                start += 1;
+            }
+            while end > start && bytes[end - 1].is_ascii_punctuation() {
+                end -= 1;
+            }
+            if start < end {
+                v.push((start, end));
+            }
         }
         v
     };
@@ -94,6 +121,12 @@ pub fn fuzzy_find_books(text: &str) -> Vec<FuzzyMatch> {
             let span_start = words[wi].0;
             let span_end = words[wi + window_size - 1].1;
             let candidate = &text_lower[span_start..span_end];
+            let next_word = words
+                .get(wi + window_size)
+                .map(|&(s, e)| &text_lower[s..e]);
+            if !next_word.is_some_and(starts_chapter) {
+                continue;
+            }
 
             for book in BOOKS {
                 let book_lower = book.name.to_lowercase();
@@ -186,6 +219,38 @@ mod tests {
         // A totally unrelated word should not match any book
         let matches = fuzzy_find_books("programming is fun");
         assert!(matches.is_empty());
+    }
+
+    // Regressions from a live service transcript (2026-11-05): everyday words
+    // within two edits of a book name were promoted to auto-queued references.
+    #[test]
+    fn test_fuzzy_house_is_not_hosea() {
+        let text = "There was news spreading everywhere that he was in the house. Next verse.";
+        assert!(fuzzy_find_books(text).is_empty());
+    }
+
+    #[test]
+    fn test_fuzzy_came_is_not_james() {
+        let text = "No. Really came from verse 1. You see the whole story. Really came from verse 1.";
+        assert!(fuzzy_find_books(text).is_empty());
+    }
+
+    #[test]
+    fn test_fuzzy_requires_following_chapter() {
+        assert!(fuzzy_find_books("we read in Filipians today").is_empty());
+        assert!(fuzzy_find_books("Hebrws").is_empty());
+        let spoken = fuzzy_find_books("open to Filipians four verse thirteen");
+        assert_eq!(spoken[0].book_name, "Philippians");
+    }
+
+    #[test]
+    fn test_fuzzy_trims_punctuation() {
+        let matches = fuzzy_find_books("turn to \"Filipians\" 4:13");
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].book_name, "Philippians");
+        // Span excludes the quote so the parser sees the reference right after.
+        let text = "turn to \"Filipians\" 4:13";
+        assert_eq!(&text[matches[0].start..matches[0].end], "Filipians");
     }
 
     #[test]

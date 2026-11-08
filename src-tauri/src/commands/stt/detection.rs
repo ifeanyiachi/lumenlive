@@ -230,8 +230,14 @@ const IN_PASSAGE_BOOST: f64 = 0.12;
 
 /// Lift `confidence` when `(book, chapter)` is the operator's `active` passage.
 /// A `None` active passage (nothing staged) leaves every candidate unchanged.
-/// Bounded by [`MAX_FUSED_CONFIDENCE`] so an in-passage verse cannot exceed the
-/// ceiling a perfect fused match would reach.
+///
+/// With a passage active, out-of-passage candidates are held to
+/// [`MAX_FUSED_CONFIDENCE`] while in-passage ones may reach 1.0. The quotation
+/// lift (`quotation::adjust_confidence`) runs first and clamps at 1.0, so
+/// capping the boost at the same 0.98 ceiling let any quote-lifted outsider
+/// beat the passage on screen: live transcript 2026-11-05, preaching Matthew 9,
+/// "Do you believe I can do this thing?" ranked Mark 10:51 (100%) over
+/// Matthew 9:28 (98%).
 fn apply_in_passage_boost(
     confidence: f64,
     book: i32,
@@ -239,10 +245,9 @@ fn apply_in_passage_boost(
     active: Option<(i32, i32)>,
 ) -> f64 {
     match active {
-        Some((b, c)) if b == book && c == chapter => {
-            (confidence + IN_PASSAGE_BOOST).min(MAX_FUSED_CONFIDENCE)
-        }
-        _ => confidence,
+        Some((b, c)) if b == book && c == chapter => (confidence + IN_PASSAGE_BOOST).min(1.0),
+        Some(_) => confidence.min(MAX_FUSED_CONFIDENCE),
+        None => confidence,
     }
 }
 
@@ -270,6 +275,13 @@ const SEMANTIC_FINAL_MIN_QUOTATION: f64 = SEMANTIC_PREVIEW_MIN_QUOTATION;
 /// How many FTS5 candidates the preview considers. The top keyword hit is the
 /// quoted verse in the common case; the floor ([`FTS_ONLY_FLOOR`]) trims the tail.
 const SEMANTIC_PREVIEW_FTS_K: usize = 5;
+
+/// Minimum raw cosine similarity for a partial-transcript vector hit to be
+/// emitted. `search_query` applies no floor of its own, so every changed
+/// partial surfaced its 3 nearest verses whatever their score; in a live
+/// session ~20% scored 50-59% — noise the panel floor (default 65%) then hid
+/// anyway, after paying for the IPC, the DB lookups and a transcript-log line.
+const SEMANTIC_PARTIAL_MIN_SIMILARITY: f64 = 0.6;
 
 /// Hard cap on detections surfaced to the panel per semantic emit. The vector
 /// (top 10) and FTS (top 10) searches fuse into as many as ~20 candidates; the
@@ -419,6 +431,7 @@ pub(super) fn run_semantic_partial_detection(app: &AppHandle, transcript: &str) 
     let results: Vec<crate::commands::detection::DetectionResult> = vector_hits
         .into_iter()
         .take(3)
+        .filter(|&(_, similarity)| similarity >= SEMANTIC_PARTIAL_MIN_SIMILARITY)
         .filter_map(|(verse_id, similarity)| {
             let detection = Detection::semantic(
                 verse_id,
@@ -885,9 +898,20 @@ mod tests {
     }
 
     #[test]
-    fn in_passage_boost_is_capped() {
-        // A near-ceiling candidate cannot exceed the fused-confidence bound.
+    fn in_passage_boost_is_capped_at_one() {
         let boosted = apply_in_passage_boost(0.95, 9, 15, Some((9, 15)));
-        assert!((boosted - MAX_FUSED_CONFIDENCE).abs() < 1e-9);
+        assert!((boosted - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn in_passage_beats_quote_lifted_outsider() {
+        // Regression (live transcript 2026-11-05): Matthew 9 on screen, the
+        // quotation lift had pushed Mark 10:51 to 1.0 while Matthew 9:28 sat
+        // at 0.98 even after its boost. The passage on screen must win.
+        let active = Some((40, 9));
+        let outsider = apply_in_passage_boost(1.0, 41, 10, active);
+        let in_passage = apply_in_passage_boost(0.90, 40, 9, active);
+        assert!((outsider - MAX_FUSED_CONFIDENCE).abs() < 1e-9);
+        assert!(in_passage > outsider);
     }
 }

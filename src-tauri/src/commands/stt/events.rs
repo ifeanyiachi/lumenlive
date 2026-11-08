@@ -25,6 +25,67 @@ use super::detection::{
 };
 use super::truncate_safe;
 
+/// Minimum words before a partial is worth a semantic search.
+const SEMANTIC_PARTIAL_MIN_WORDS: usize = 5;
+/// Minimum spacing between semantic searches on partials.
+const SEMANTIC_PARTIAL_INTERVAL: Duration = Duration::from_millis(1000);
+/// Minimum words a growing partial must add since the last search. Partials
+/// re-emit every ~100ms as a word fills in ("exper" → "experien"), and one
+/// more word rarely changes the nearest verses — a live 11-minute session
+/// logged 929 partial suggestions, ~1.4/s, almost all below the panel floor.
+const SEMANTIC_PARTIAL_MIN_NEW_WORDS: usize = 3;
+
+/// Whether a changed partial should trigger a (panel-only) semantic search.
+///
+/// `since_last` is the time since the previous partial search in this
+/// utterance (`None` for the first). A partial that *revises* earlier words
+/// rather than extending them is due as soon as the interval allows; one that
+/// only extends must also add [`SEMANTIC_PARTIAL_MIN_NEW_WORDS`] words.
+fn semantic_partial_due(transcript: &str, last: &str, since_last: Option<Duration>) -> bool {
+    let words = transcript.split_whitespace().count();
+    if words < SEMANTIC_PARTIAL_MIN_WORDS || transcript == last {
+        return false;
+    }
+    let Some(elapsed) = since_last else {
+        return true;
+    };
+    if elapsed < SEMANTIC_PARTIAL_INTERVAL {
+        return false;
+    }
+    let last_words: Vec<&str> = last.split_whitespace().collect();
+    let extends = transcript
+        .split_whitespace()
+        .zip(&last_words)
+        .take(last_words.len().saturating_sub(1)) // last word may still be filling in
+        .all(|(a, b)| a == *b);
+    !extends || words >= last_words.len() + SEMANTIC_PARTIAL_MIN_NEW_WORDS
+}
+
+/// A final utterance shorter than this is joined onto the previous one for
+/// semantic search. Endpointing often splits a preacher's sentence or quote
+/// mid-thought ("That means I can." / "If you." / "Can change your faith,…"),
+/// and a 2-4 word fragment carries too little meaning to match — or falls under
+/// the semantic worker's own 5-word minimum and is never searched at all.
+const SEMANTIC_SHORT_UTTERANCE_WORDS: usize = 8;
+/// How recent the previous utterance must be to count as the same thought.
+const SEMANTIC_JOIN_WINDOW: Duration = Duration::from_secs(6);
+
+/// The text to run final semantic detection on: `current`, prefixed with the
+/// previous utterance when `current` is a short fragment that followed it
+/// closely. `prev` is the previous utterance and the time since it was
+/// dispatched. Only ever joins one utterance back, so context can't snowball.
+fn semantic_query(prev: Option<(&str, Duration)>, current: &str) -> String {
+    match prev {
+        Some((prev, since))
+            if since <= SEMANTIC_JOIN_WINDOW
+                && current.split_whitespace().count() < SEMANTIC_SHORT_UTTERANCE_WORDS =>
+        {
+            format!("{prev} {current}")
+        }
+        _ => current.to_string(),
+    }
+}
+
 /// Spawn the transcript-processing task set: two background detection workers
 /// (semantic, and direct) plus the event consumer that drives them. All
 /// three run on the tokio runtime; detection work uses `spawn_blocking` so mutex
@@ -131,8 +192,6 @@ pub(super) fn spawn_transcript_processing(
         let mut last_semantic_partial = String::new();
         let mut last_semantic_partial_at: Option<Instant> = None;
 
-        const SEMANTIC_PARTIAL_MIN_WORDS: usize = 5;
-        const SEMANTIC_PARTIAL_INTERVAL: Duration = Duration::from_millis(600);
 
         // Final semantic dispatch is gated to utterance boundaries so ONNX
         // (~300-600ms) runs once per final utterance. Two
@@ -164,6 +223,9 @@ pub(super) fn spawn_transcript_processing(
         // dispatch happens, so `speech_final` and `UtteranceEnd` can't both fire
         // ONNX for the same utterance.
         let mut last_final_text = String::new();
+        // The previous utterance dispatched to semantic, for joining onto a
+        // short follow-up (see `semantic_query`).
+        let mut prev_semantic: Option<(String, Instant)> = None;
 
         while let Some(event) = event_rx.recv().await {
             if !evt_active.load(Ordering::SeqCst) {
@@ -227,13 +289,11 @@ pub(super) fn spawn_transcript_processing(
                             // Semantic partials are panel-only suggestions. Keep
                             // them sparse because each update may run ONNX, and
                             // let the final semantic job take priority.
-                            let partial_due = transcript.split_whitespace().count()
-                                >= SEMANTIC_PARTIAL_MIN_WORDS
-                                && transcript != last_semantic_partial
-                                && last_semantic_partial_at.map_or(true, |last| {
-                                    last.elapsed() >= SEMANTIC_PARTIAL_INTERVAL
-                                });
-                            if partial_due {
+                            if semantic_partial_due(
+                                &transcript,
+                                &last_semantic_partial,
+                                last_semantic_partial_at.map(|last| last.elapsed()),
+                            ) {
                                 last_semantic_partial.clone_from(&transcript);
                                 last_semantic_partial_at = Some(Instant::now());
                                 let _ = semantic_partial_tx.send(transcript.clone());
@@ -346,7 +406,11 @@ pub(super) fn spawn_transcript_processing(
                         // `UtteranceEnd` fallback below dispatches it once the
                         // boundary arrives.
                         if speech_final {
-                            send_semantic(transcript.clone());
+                            send_semantic(semantic_query(
+                                prev_semantic.as_ref().map(|(t, at)| (t.as_str(), at.elapsed())),
+                                &transcript,
+                            ));
+                            prev_semantic = Some((transcript.clone(), Instant::now()));
                             last_final_text.clear();
                         } else {
                             last_final_text.clone_from(&transcript);
@@ -360,7 +424,12 @@ pub(super) fn spawn_transcript_processing(
                     // last final that `speech_final` never covered, so without
                     // this the phrase/semantic path would silently miss it.
                     if !last_final_text.is_empty() {
-                        send_semantic(std::mem::take(&mut last_final_text));
+                        let text = std::mem::take(&mut last_final_text);
+                        send_semantic(semantic_query(
+                            prev_semantic.as_ref().map(|(t, at)| (t.as_str(), at.elapsed())),
+                            &text,
+                        ));
+                        prev_semantic = Some((text, Instant::now()));
                     }
                 }
                 TranscriptEvent::SpeechStarted => {
@@ -390,4 +459,62 @@ pub(super) fn spawn_transcript_processing(
 
         log::info!("Transcript event consumer task exited");
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        semantic_partial_due, semantic_query, Duration, SEMANTIC_JOIN_WINDOW,
+        SEMANTIC_PARTIAL_INTERVAL,
+    };
+
+    #[test]
+    fn short_fragment_joins_recent_previous() {
+        let prev = Some(("That means I can.", Duration::from_secs(2)));
+        assert_eq!(semantic_query(prev, "If you."), "That means I can. If you.");
+    }
+
+    #[test]
+    fn long_or_stale_utterance_stands_alone() {
+        let long = "And he said unto him, Yes, Lord, we believe that you can.";
+        assert_eq!(semantic_query(Some(("Lord.", Duration::from_secs(1))), long), long);
+        let stale = Some(("That means I can.", SEMANTIC_JOIN_WINDOW + Duration::from_secs(1)));
+        assert_eq!(semantic_query(stale, "If you."), "If you.");
+        assert_eq!(semantic_query(None, "If you."), "If you.");
+    }
+
+    const LATER: Option<Duration> = Some(SEMANTIC_PARTIAL_INTERVAL);
+
+    #[test]
+    fn first_partial_needs_min_words() {
+        assert!(!semantic_partial_due("Hear this church. That", "", None));
+        assert!(semantic_partial_due("Hear this church. That means", "", None));
+    }
+
+    #[test]
+    fn throttled_within_interval() {
+        let last = "Hear this church. That means";
+        let now = "Hear this church. That means if you can change";
+        assert!(!semantic_partial_due(now, last, Some(Duration::from_millis(400))));
+        assert!(semantic_partial_due(now, last, LATER));
+    }
+
+    #[test]
+    fn extension_needs_new_words() {
+        let last = "Can change your faith, can change";
+        // Same words with the last one filling in, plus one word: not enough.
+        assert!(!semantic_partial_due("Can change your faith, can change your", last, LATER));
+        assert!(semantic_partial_due(
+            "Can change your faith, can change your whole life",
+            last,
+            LATER
+        ));
+    }
+
+    #[test]
+    fn revision_is_due_after_interval() {
+        // The provider rewrote earlier words — a new hypothesis, search again.
+        let last = "Jesus went into a preachery house";
+        assert!(semantic_partial_due("Jesus went into Peter's house", last, LATER));
+    }
 }

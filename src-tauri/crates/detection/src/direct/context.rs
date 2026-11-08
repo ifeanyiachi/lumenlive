@@ -68,6 +68,15 @@ impl ReferenceContext {
         resolved
     }
 
+    /// The remembered chapter, if context is still fresh and points at `book`.
+    pub fn chapter_for(&self, book: i32) -> Option<i32> {
+        if self.is_valid() && self.last_book == Some(book) {
+            self.last_chapter
+        } else {
+            None
+        }
+    }
+
     /// Forget all remembered book/chapter context.
     ///
     /// Called on transcription start (via [`crate::DirectDetector::reset`]) so a

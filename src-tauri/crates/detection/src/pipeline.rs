@@ -133,7 +133,7 @@ mod tests {
         let results = pipeline.process("John 3:16", &mut merger);
         assert!(!results.is_empty());
         // Direct references have confidence >= 0.90 which is above the
-        // default auto_queue_threshold (0.80), so should be auto-queued.
+        // default auto_queue_threshold (0.65), so should be auto-queued.
         assert!(results[0].auto_queued);
     }
 }
