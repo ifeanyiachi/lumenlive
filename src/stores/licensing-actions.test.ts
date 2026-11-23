@@ -94,6 +94,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import {
   activatePendingTeam,
+  licenseRefreshDue,
   revalidate,
   signInAndActivate,
   signOut,
@@ -612,5 +613,28 @@ describe("revalidate", () => {
     expect(authState.clearSession).toHaveBeenCalled()
     expect(clearEntitlement).toHaveBeenCalled()
     expect(clearTeams).toHaveBeenCalled()
+  })
+})
+
+describe("licenseRefreshDue", () => {
+  const MIN = 5 * 60 * 1000
+
+  it("never refreshes without a license", () => {
+    expect(licenseRefreshDue(false, null, 1_000_000, MIN)).toBe(false)
+  })
+
+  it("refreshes when nothing has been attempted yet", () => {
+    expect(licenseRefreshDue(true, null, 1_000_000, MIN)).toBe(true)
+  })
+
+  it("throttles refreshes inside the minimum gap", () => {
+    expect(licenseRefreshDue(true, 1_000_000, 1_000_000 + MIN - 1, MIN)).toBe(
+      false
+    )
+    expect(licenseRefreshDue(true, 1_000_000, 1_000_000 + MIN, MIN)).toBe(true)
+  })
+
+  it("always refreshes at launch (zero gap)", () => {
+    expect(licenseRefreshDue(true, 1_000_000, 1_000_000, 0)).toBe(true)
   })
 })

@@ -32,11 +32,13 @@ import {
  *
  *   sign in ─▶ activate this device ─▶ verify the minted token ─▶ set tier
  *   launch  ─▶ hydrate persisted session + token (offline) ─▶ background revalidate
- *   weekly  ─▶ revalidate (picks up downgrades) without a re-login
+ *   in use  ─▶ revalidate on focus and every 15 min (picks up plan changes)
  */
 
-/** Re-validate at most this often in the background while the app runs. */
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+/** Background refresh cadence while the app stays open. */
+const REFRESH_INTERVAL_MS = 15 * 60 * 1000
+/** Minimum gap between refreshes triggered by the app coming back into use. */
+const REFRESH_MIN_GAP_MS = 5 * 60 * 1000
 
 // A validation response contains a complete entitlement token. Keep refreshes
 // and team switches in one queue so an older request cannot finish after a
@@ -47,7 +49,7 @@ function queueLicensingOperation<T>(operation: () => Promise<T>): Promise<T> {
   const next = licensingQueue.then(operation, operation)
   licensingQueue = next.then(
     () => undefined,
-    () => undefined,
+    () => undefined
   )
   return next
 }
@@ -266,7 +268,11 @@ export async function switchTeam(
       // endpoint: it resolves the requested organization and mints a fresh token
       // whose features/limits belong to that team. applyToken marks it as an
       // online validation and selectTeam only runs after local verification.
-      const result = await activateForTeam(token, organizationId, teamList.teams)
+      const result = await activateForTeam(
+        token,
+        organizationId,
+        teamList.teams
+      )
       // A stopped session can still have a final native usage event in flight.
       // Drop its binding and the old team's usage snapshot before the next start.
       clearTranscriptionSession()
@@ -423,15 +429,11 @@ async function revalidateNow(): Promise<RevalidateResult> {
     if (e instanceof LicensingError) {
       if (e.code === "UNAUTHORIZED") {
         await useTeamStore.getState().clear()
-        useAuthStore
-          .getState()
-          .setActivationState("failed", e.message, e.code)
+        useAuthStore.getState().setActivationState("failed", e.message, e.code)
       } else if (isTerminalActivationError(e)) {
         await useEntitlementsStore.getState().clear()
         await useTeamStore.getState().clear()
-        useAuthStore
-          .getState()
-          .setActivationState("failed", e.message, e.code)
+        useAuthStore.getState().setActivationState("failed", e.message, e.code)
       }
       return { ok: false, code: e.code, message: e.message }
     }
@@ -443,17 +445,43 @@ export function revalidate(): Promise<RevalidateResult> {
   return queueLicensingOperation(revalidateNow)
 }
 
-/** Whether a background re-validation is due (never validated, or > a week). */
-function revalidationDue(): boolean {
-  const { licenseToken, lastValidatedAt } = useEntitlementsStore.getState()
-  if (!licenseToken) return false
-  if (lastValidatedAt == null) return true
-  return Date.now() - lastValidatedAt >= WEEK_MS
+let lastRefreshAttemptAt: number | null = null
+
+/**
+ * Whether a license refresh should run now: there is a license to refresh and
+ * no attempt (successful or not) has started within `minGapMs`. Attempts are
+ * tracked rather than successes so an offline device doesn't retry on every
+ * focus change.
+ */
+export function licenseRefreshDue(
+  hasLicense: boolean,
+  lastAttemptAt: number | null,
+  now: number,
+  minGapMs: number = REFRESH_MIN_GAP_MS
+): boolean {
+  if (!hasLicense) return false
+  return lastAttemptAt == null || now - lastAttemptAt >= minGapMs
 }
 
 /**
- * Restore the persisted session + license at launch (offline), then kick off a
- * background re-validation if one is due. Call once during boot; swallows its
+ * Refresh the license from LumenBO when one is due, so plan changes (upgrade,
+ * downgrade, lapse) reach this device while it is in use. Never throws.
+ */
+export function refreshLicenseIfDue(
+  minGapMs: number = REFRESH_MIN_GAP_MS
+): void {
+  const now = Date.now()
+  const hasLicense = !!useEntitlementsStore.getState().licenseToken
+  if (!licenseRefreshDue(hasLicense, lastRefreshAttemptAt, now, minGapMs)) {
+    return
+  }
+  lastRefreshAttemptAt = now
+  void revalidate()
+}
+
+/**
+ * Restore the persisted session + license at launch (offline), then refresh the
+ * license from LumenBO in the background. Call once during boot; swallows its
  * own failures so licensing never blocks startup.
  */
 export async function bootstrapLicensing(): Promise<void> {
@@ -488,29 +516,37 @@ export async function bootstrapLicensing(): Promise<void> {
           await useTeamStore.getState().clear()
           useAuthStore
             .getState()
-            .setActivationState(
-              "failed",
-              errorMessage(error),
-              errorCode(error)
-            )
+            .setActivationState("failed", errorMessage(error), errorCode(error))
         }
         // Network/service failures keep the last selected team and locally
         // verified license for offline launch.
       }
     }
-    if (revalidationDue()) void revalidate()
+    // Every launch refreshes the license so the plan is current.
+    refreshLicenseIfDue(0)
   } catch {
     // Any failure just leaves the app on the Free default.
   }
 }
 
 /**
- * Start the weekly background re-validation timer. Returns a disposer that
- * clears it. Mount-scoped so a webview reload doesn't stack intervals.
+ * Keep the license fresh while the app is in use: refresh every
+ * {@link REFRESH_INTERVAL_MS}, and whenever the window regains focus or becomes
+ * visible (throttled to {@link REFRESH_MIN_GAP_MS}). Returns a disposer that
+ * removes the timer and listeners. Mount-scoped so a webview reload doesn't
+ * stack them.
  */
 export function startRevalidationLoop(): () => void {
-  const id = setInterval(() => {
-    if (revalidationDue()) void revalidate()
-  }, WEEK_MS)
-  return () => clearInterval(id)
+  const id = setInterval(() => refreshLicenseIfDue(), REFRESH_INTERVAL_MS)
+  const onFocus = () => refreshLicenseIfDue()
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") refreshLicenseIfDue()
+  }
+  window.addEventListener("focus", onFocus)
+  document.addEventListener("visibilitychange", onVisibility)
+  return () => {
+    clearInterval(id)
+    window.removeEventListener("focus", onFocus)
+    document.removeEventListener("visibilitychange", onVisibility)
+  }
 }
