@@ -46,8 +46,15 @@ MCowBQYDK2VwAyEANXdMx7tapgBTh651FuPH9ffRgRx7RjNNufajrGikYPU=\n\
 #[serde(rename_all = "camelCase")]
 pub struct Limits {
     pub max_devices: i64,
+    /// No longer a plan limit in LumenBO. Optional so a token without it still
+    /// verifies; absent reads as unlimited.
+    #[serde(default = "unlimited")]
     pub max_translations: i64,
     pub max_transcription_minutes: i64,
+}
+
+fn unlimited() -> i64 {
+    -1
 }
 
 /// The verified, still-valid claims from a license token.
@@ -265,6 +272,21 @@ mod tests {
         assert_eq!(c.limits.max_devices, 5);
         assert_eq!(c.limits.max_translations, -1);
         assert_eq!(c.machine_id, MID);
+    }
+
+    #[test]
+    fn accepts_a_token_without_max_translations() {
+        let sk = key();
+        let now = 1_700_000_000;
+        let mut claims = base_claims(now);
+        claims["limits"]
+            .as_object_mut()
+            .unwrap()
+            .remove("maxTranslations");
+        let token = make_jwt(&sk, claims);
+        let r = verify_with_key(&sk.verifying_key(), &token, MID, now);
+        assert!(r.valid, "reason={}", r.reason);
+        assert_eq!(r.claims.unwrap().limits.max_translations, -1);
     }
 
     #[test]
