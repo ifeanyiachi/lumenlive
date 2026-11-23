@@ -29,20 +29,26 @@ const GENERIC_BLOCK: BlockedCopy = {
   message: "Transcription can't start right now. Check your account.",
 }
 
+const UNSUPPORTED_PROVIDER: BlockedCopy = {
+  title: "Transcription provider not supported",
+  message:
+    "Your account is set up for a transcription provider this version of LumenLive doesn't support. Please contact support.",
+}
+
 /** Map a blocked reason to operator-facing copy. */
 export function describeBlock(reason?: BlockedReason): BlockedCopy {
   switch (reason) {
     case "allowance_exhausted":
       return {
-        title: "Transcription minutes used up",
+        title: "Trial transcription minutes used up",
         message:
-          "Your included transcription minutes are used up. Add your own provider key in the account portal to continue.",
+          "Your free-trial transcription minutes are used up. Upgrade your plan to keep transcribing.",
       }
     case "no_subscription":
       return {
-        title: "Add your transcription key",
+        title: "Choose a plan to transcribe",
         message:
-          "Add your own provider key in the account portal to start transcribing.",
+          "Live transcription is included with paid LumenLive plans. Choose a plan or start a free trial in your account.",
       }
     case "platform_key_unset":
       return {
@@ -54,19 +60,19 @@ export function describeBlock(reason?: BlockedReason): BlockedCopy {
       return {
         title: "Transcription isn't included",
         message:
-          "Add your own provider key in the account portal to start transcribing.",
+          "Your plan doesn't include live transcription. Upgrade your plan to start transcribing.",
       }
     case "team_key_unset":
       return {
         title: "Team transcription not configured",
         message:
-          "Add your own provider key in the portal, or ask a team administrator to configure a shared team key.",
+          "Your team's transcription key isn't set up yet. Ask a team administrator to add one, or contact support.",
       }
     case "platform_disabled":
       return {
         title: "Platform transcription unavailable",
         message:
-          "Platform transcription is disabled for this team. Configure a team key or contact support.",
+          "Platform transcription is disabled for this team. Ask a team administrator to add a team key, or contact support.",
       }
     default:
       return GENERIC_BLOCK
@@ -90,6 +96,11 @@ export function decideTranscriptionStart(
   }
   if (!resolution.key) {
     return { action: "blocked", copy: GENERIC_BLOCK }
+  }
+  // Soniox is the only supported cloud provider. A key for anything else would
+  // fail at the provider, so refuse it up front.
+  if (resolution.provider && resolution.provider !== "soniox") {
+    return { action: "blocked", copy: UNSUPPORTED_PROVIDER }
   }
   return { action: "start", key: resolution.key, mode: resolution.mode }
 }

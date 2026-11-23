@@ -192,7 +192,7 @@
   "account": {
     "signIn": {
       "title": "Se connecter à LumenLive",
-      "description": "Toutes les fonctionnalités sont gratuites. Connectez-vous uniquement pour utiliser la transcription.",
+      "description": "Connectez-vous pour débloquer les fonctionnalités de votre abonnement et la transcription sur cet appareil.",
       "action": "Se connecter"
     },
     "browser": {

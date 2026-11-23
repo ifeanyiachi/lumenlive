@@ -14,20 +14,18 @@ import type {
 } from "@/stores/broadcast-store"
 import type { WebScheduleItem } from "@/types/schedule"
 import { buildDisplayUrl, extractVideoId, isYouTubeUrl } from "@/lib/youtube"
-import { liveFeatureLabel } from "@/lib/broadcast/live-gate"
-import { requireFeature } from "@/components/entitlements/require-feature"
 
 /**
  * Take the staged item live, surfacing an upgrade prompt when the current
  * entitlement may not send that content to the audience (Free may take only
  * scripture). The store's {@link BroadcastState.takeToLive} is the authoritative
- * gate — it commits nothing and returns the required feature key when blocked;
- * this wrapper turns that into the operator-facing toast. Route the interactive
- * "Go Live" / Take affordances through here so a blocked take explains itself.
+ * gate — it commits nothing and notifies the prompt registered by
+ * `useTakeBlockedPrompt` when blocked.
  */
 export function takeToLiveOrPrompt(onActivated?: () => void): void {
-  const blocked = useBroadcastStore.getState().takeToLive()
-  if (blocked) requireFeature(blocked, liveFeatureLabel(blocked), onActivated)
+  void onActivated
+  // A blocked take prompts through the handler registered in App.tsx.
+  useBroadcastStore.getState().takeToLive()
 }
 
 /**

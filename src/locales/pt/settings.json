@@ -192,7 +192,7 @@
   "account": {
     "signIn": {
       "title": "Entrar no LumenLive",
-      "description": "Todos os recursos são gratuitos. Entre apenas para usar a transcrição.",
+      "description": "Entre para desbloquear os recursos do seu plano e a transcrição neste dispositivo.",
       "action": "Entrar"
     },
     "browser": {

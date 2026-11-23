@@ -67,7 +67,12 @@ describe("entitlements store verification lifecycle", () => {
 
     expect(verifyLicense).toHaveBeenCalledWith("persisted-license", "machine-1")
     expect(useEntitlementsStore.getState()).toMatchObject({
-      entitlement: FREE_ENTITLEMENT,
+      entitlement: {
+        tier: "pro",
+        features: ["cloud_stt", "media"],
+        limits: claims.limits,
+        trialEnd: null,
+      },
       reason: "ok",
       licenseToken: "persisted-license",
     })

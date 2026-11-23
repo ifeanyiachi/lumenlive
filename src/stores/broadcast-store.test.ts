@@ -584,12 +584,15 @@ describe("broadcast store — staging (locked by default)", () => {
     expect(emitToMock).toHaveBeenCalled()
   })
 
-  it("takeToLive: an unlicensed account can send slides live", async () => {
+  it("takeToLive: Free can't send slides live and the prompt is notified", async () => {
     const { useBroadcastStore } = await import("./broadcast-store")
     const { useEntitlementsStore } = await import("./entitlements-store")
     const { FREE_ENTITLEMENT } = await import("@/lib/entitlements")
+    const { setTakeBlockedHandler } = await import("./broadcast/take-blocked")
     // Default Free (explicitly, in case a prior test licensed the singleton).
     useEntitlementsStore.setState({ entitlement: FREE_ENTITLEMENT })
+    const onBlocked = vi.fn()
+    const dispose = setTakeBlockedHandler(onBlocked)
     const staged = slide("staged")
     useBroadcastStore.setState({
       isLive: true,
@@ -598,16 +601,15 @@ describe("broadcast store — staging (locked by default)", () => {
       previewSource: "manual",
       previewPending: true,
     })
-    emitToMock.mockClear()
 
     const blocked = useBroadcastStore.getState().takeToLive()
+    dispose()
 
-    // Slide output is available without a paid plan or signed-in account.
-    expect(blocked).toBeNull()
-    expect(useBroadcastStore.getState().liveSlide).toBe(staged)
-    expect(useBroadcastStore.getState().previewSlide).toBe(staged)
-    expect(useBroadcastStore.getState().previewPending).toBe(false)
-    expect(emitToMock).toHaveBeenCalled()
+    // Slide output needs a plan with `full_slides`; nothing is committed.
+    expect(blocked).toBe("full_slides")
+    expect(onBlocked).toHaveBeenCalledWith("full_slides")
+    expect(useBroadcastStore.getState().liveSlide).toBeNull()
+    expect(useBroadcastStore.getState().previewPending).toBe(true)
   })
 
   it("takeToLive: Free takes a scripture verse freely", async () => {

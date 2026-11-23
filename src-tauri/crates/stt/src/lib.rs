@@ -1,7 +1,7 @@
 //! Speech-to-text integration for the `LumenLive` application.
 //!
-//! Provides real-time transcription via **Soniox** and **Deepgram Nova-3**
-//! (cloud, WebSocket streaming with keyword boosting) and **Nemotron** (on-device), behind the same
+//! Provides real-time transcription via **Soniox** (cloud, WebSocket streaming
+//! with keyword boosting) and **Nemotron** (on-device), behind the same
 //! [`SttProvider`] trait so the backend can be swapped per session.
 //!
 //! # Key types
@@ -15,7 +15,6 @@
 //! - [`SttError`] — error type for STT operations
 
 pub mod error;
-pub mod deepgram;
 pub mod keyterms;
 pub mod nemotron;
 pub mod provider;
@@ -23,7 +22,6 @@ pub mod soniox;
 pub mod types;
 
 pub use error::SttError;
-pub use deepgram::DeepgramClient;
 pub use keyterms::bible_keyterms;
 pub use nemotron::{NemotronClient, NemotronConfig};
 pub use provider::SttProvider;

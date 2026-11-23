@@ -101,12 +101,24 @@ describe("decideTranscriptionStart", () => {
     }
   })
 
-  it("prompts a Free account to add a provider key", () => {
+  it("prompts a Free account to choose a plan", () => {
     const d = decideTranscriptionStart(
       resolution({ mode: "blocked", key: undefined, reason: "no_subscription" })
     )
     expect(d).toMatchObject({ action: "blocked", reason: "no_subscription" })
-    if (d.action === "blocked") expect(d.copy.title).toMatch(/key/i)
+    if (d.action === "blocked") expect(d.copy.title).toMatch(/plan/i)
+  })
+
+  it("refuses a key for a provider other than Soniox", () => {
+    const d = decideTranscriptionStart(
+      resolution({ mode: "platform_paid", key: "k", provider: "deepgram" })
+    )
+    expect(d.action).toBe("blocked")
+    expect(
+      decideTranscriptionStart(
+        resolution({ mode: "platform_paid", key: "k", provider: "soniox" })
+      ).action
+    ).toBe("start")
   })
 
   it("blocks defensively when a non-blocked mode arrives without a key", () => {

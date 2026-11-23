@@ -7,6 +7,7 @@ import { useOutputDisplayGuard } from "@/hooks/use-output-display-guard"
 import { useAwaitingDisplayResume } from "@/hooks/use-awaiting-display-resume"
 import { useGlobalShortcuts } from "@/hooks/use-global-shortcuts"
 import { useBlockReload } from "@/hooks/use-block-reload"
+import { useTakeBlockedPrompt } from "@/hooks/use-take-blocked-prompt"
 import { KeyboardShortcutsOverlay } from "@/components/keyboard/keyboard-shortcuts-overlay"
 import { TutorialOverlay } from "@/components/tutorial/tutorial-overlay"
 import { AlertOverlay } from "@/components/alerts/alert-overlay"
@@ -42,6 +43,7 @@ function ActiveApp() {
   useAwaitingDisplayResume()
   useGlobalShortcuts()
   useBlockReload()
+  useTakeBlockedPrompt()
   return (
     <>
       {/* Isolate each region so a render error in one can't unmount the

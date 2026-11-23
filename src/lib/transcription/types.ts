@@ -23,11 +23,10 @@ export type BlockedReason =
   | "platform_disabled"
 
 /**
- * Which STT backend the resolved key targets. Server-authoritative: lumenbo mints
- * the key and names the provider so the desktop builds the matching client.
- * Absent on older lumenbo responses — callers default to `"soniox"`.
+ * Which STT backend to start: Soniox (the only cloud provider) or Nemotron
+ * (on-device).
  */
-export type SttProviderId = "soniox" | "deepgram" | "nemotron"
+export type SttProviderId = "soniox" | "nemotron"
 
 /**
  * The full resolution from `POST /v1/transcription/key`, including the raw key.
@@ -45,10 +44,10 @@ export interface TranscriptionResolution {
   /** Remaining metered minutes; `null` for paid or team-key paths. */
   remainingMinutes: number | null
   /**
-   * The STT backend this key targets, chosen by the church admin in lumenbo.
-   * Absent on older responses; callers default to `"soniox"`.
+   * The cloud STT backend this key targets, named by lumenbo. Only `"soniox"`
+   * is supported; absent on older responses, which also means Soniox.
    */
-  provider?: SttProviderId
+  provider?: string
   /**
    * ISO-8601 expiry of the temporary key. Informational — the desktop
    * re-pulls on reconnect rather than tracking expiry.

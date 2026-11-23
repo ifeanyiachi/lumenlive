@@ -1,13 +1,15 @@
 /**
- * All known application capabilities are free. Licenses remain only as a
- * compatibility mechanism for authenticated transcription device sessions.
- * Transcription sign-in is enforced by its start controller.
+ * Plan entitlements. Features and limits come from the LumenBO-signed license
+ * token (verified offline by the Rust `lumenlive-licensing` crate); LumenBO's
+ * tiers are the source of truth. With no valid license the app falls back to
+ * {@link FREE_ENTITLEMENT}, which mirrors LumenBO's Free tier.
  */
 export type PlanTier = string
 
 /** Numeric entitlement caps. `-1` = unlimited. Mirrors LumenBO `PlanLimits`. */
 export interface Limits {
   maxDevices: number
+  /** No longer a LumenBO plan limit; always unlimited (`-1`). */
   maxTranslations: number
   maxTranscriptionMinutes: number
 }
@@ -21,44 +23,20 @@ export interface Entitlement {
   trialEnd: number | null
 }
 
-/** Every application capability is free, including without a license. */
+/** Mirrors LumenBO's Free tier: what works without a paid or trial license. */
 export const FREE_FEATURES = [
   "bible_search",
   "cross_references",
   "single_output",
-  "cloud_stt",
-  "offline_stt",
   "direct_detection",
   "reading_mode",
   "verse_queue",
   "multi_translation",
   "schedule",
-  "theme_designer",
-  "full_slides",
-  "verse_editing",
-  "pptx_import",
-  "pdf_export",
-  "countdown",
-  "props",
-  "alerts",
-  "youtube_integration",
-  "semantic_detection",
-  "quotation_detection",
-  "paraphrase_detection",
-  "detection_actions",
-  "context_search",
-  "media_images",
-  "media_video_audio",
-  "lexicon",
-  "ndi_output",
-  "stage_display",
-  "remote_control",
-  "priority_support",
 ] as const
 
-/** Account keys and platform transcription allowances are resolved separately. */
 export const FREE_LIMITS: Limits = {
-  maxDevices: -1,
+  maxDevices: 1,
   maxTranslations: -1,
   maxTranscriptionMinutes: 0,
 }
@@ -71,22 +49,40 @@ export const FREE_ENTITLEMENT: Entitlement = {
   trialEnd: null,
 }
 
-/** Known capabilities are free; unknown keys remain denied. */
-export function can(entitlement: Entitlement, key: string): boolean {
-  void entitlement
-  return (FREE_FEATURES as readonly string[]).includes(key)
+/** Build the entitlement a verified license grants. */
+export function fromClaims(claims: {
+  tier: PlanTier
+  features: string[]
+  limits: Partial<Limits>
+  trialEnd: number | null
+}): Entitlement {
+  return {
+    tier: claims.tier,
+    features: [...claims.features],
+    limits: { ...FREE_LIMITS, ...claims.limits },
+    trialEnd: claims.trialEnd ?? null,
+  }
 }
 
-/** Retained for account UI compatibility; paid tiers have been retired. */
+/** Whether the entitlement grants feature `key`. */
+export function can(entitlement: Entitlement, key: string): boolean {
+  return entitlement.features.includes(key)
+}
+
+/** Human plan name for the Account badge, e.g. "Pro" or "Pro (trial)". */
 export function planLabel(entitlement: Entitlement): string {
-  void entitlement
-  return "Free"
+  const name = entitlement.tier
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(" ")
+  const label = name || "Free"
+  return entitlement.trialEnd != null ? `${label} (trial)` : label
 }
 
 /** The numeric cap for `key`. `-1` means unlimited (see {@link isUnlimited}). */
 export function limit(entitlement: Entitlement, key: keyof Limits): number {
-  void entitlement
-  return FREE_LIMITS[key]
+  return entitlement.limits[key] ?? FREE_LIMITS[key]
 }
 
 /** A `-1` cap means "no limit". */

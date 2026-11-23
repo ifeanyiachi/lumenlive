@@ -6,6 +6,7 @@ import {
   withinLimit,
   trialRemaining,
   planLabel,
+  fromClaims,
   FREE_ENTITLEMENT,
   FREE_FEATURES,
   type Entitlement,
@@ -26,40 +27,36 @@ const ADMIN_OWNED: Entitlement = {
 }
 
 describe("can", () => {
-  it("grants a free feature to the Free entitlement", () => {
+  it("grants Free-tier features without a license", () => {
     expect(can(FREE_ENTITLEMENT, "bible_search")).toBe(true)
-    expect(can(FREE_ENTITLEMENT, "cloud_stt")).toBe(true)
-    // Free keeps direct verse detection (explicit spoken references)…
     expect(can(FREE_ENTITLEMENT, "direct_detection")).toBe(true)
+    expect(can(FREE_ENTITLEMENT, "multi_translation")).toBe(true)
   })
 
-  it("grants every formerly paid feature without a license", () => {
-    expect(can(FREE_ENTITLEMENT, "ndi_output")).toBe(true)
-    expect(can(FREE_ENTITLEMENT, "lexicon")).toBe(true)
-    expect(can(FREE_ENTITLEMENT, "theme_designer")).toBe(true)
-    // …but the meaning-based detection channels, acting on detections, Context
-    // search, and media all moved to Starter.
-    expect(can(FREE_ENTITLEMENT, "semantic_detection")).toBe(true)
-    expect(can(FREE_ENTITLEMENT, "quotation_detection")).toBe(true)
-    expect(can(FREE_ENTITLEMENT, "paraphrase_detection")).toBe(true)
-    expect(can(FREE_ENTITLEMENT, "detection_actions")).toBe(true)
-    expect(can(FREE_ENTITLEMENT, "context_search")).toBe(true)
-    expect(can(FREE_ENTITLEMENT, "media_images")).toBe(true)
-    expect(can(FREE_ENTITLEMENT, "media_video_audio")).toBe(true)
+  it("denies paid features without a license", () => {
+    for (const key of [
+      "cloud_stt",
+      "offline_stt",
+      "ndi_output",
+      "lexicon",
+      "theme_designer",
+      "semantic_detection",
+      "detection_actions",
+      "context_search",
+      "media_images",
+      "media_video_audio",
+      "full_slides",
+    ]) {
+      expect(can(FREE_ENTITLEMENT, key)).toBe(false)
+    }
   })
 
-  it("grants paid features to a Pro entitlement", () => {
+  it("grants exactly the features the license lists", () => {
     expect(can(PRO, "ndi_output")).toBe(true)
     expect(can(PRO, "remote_control")).toBe(true)
-    expect(can(PRO, "bible_search")).toBe(true) // still includes Free
-  })
-
-  it("grants offline STT to admin-owned accounts without the token flag", () => {
-    expect(can(ADMIN_OWNED, "offline_stt")).toBe(true)
-  })
-
-  it("grants offline STT independently of legacy tier flags", () => {
-    expect(can(PRO, "offline_stt")).toBe(true)
+    expect(can(PRO, "bible_search")).toBe(true)
+    expect(can(PRO, "offline_stt")).toBe(false)
+    expect(can(ADMIN_OWNED, "cloud_stt")).toBe(true)
   })
 
   it("denies unknown keys", () => {
@@ -67,11 +64,32 @@ describe("can", () => {
   })
 })
 
+describe("fromClaims", () => {
+  it("builds the entitlement from verified license claims", () => {
+    const ent = fromClaims({
+      tier: "starter",
+      features: ["bible_search", "cloud_stt"],
+      limits: { maxDevices: 2, maxTranscriptionMinutes: 60 },
+      trialEnd: 1_800_000_000,
+    })
+    expect(ent).toEqual({
+      tier: "starter",
+      features: ["bible_search", "cloud_stt"],
+      limits: {
+        maxDevices: 2,
+        maxTranslations: -1,
+        maxTranscriptionMinutes: 60,
+      },
+      trialEnd: 1_800_000_000,
+    })
+  })
+})
+
 describe("limit / unlimited", () => {
-  it("reads numeric caps", () => {
-    expect(limit(FREE_ENTITLEMENT, "maxDevices")).toBe(-1)
+  it("reads numeric caps from the entitlement", () => {
+    expect(limit(FREE_ENTITLEMENT, "maxDevices")).toBe(1)
     expect(limit(FREE_ENTITLEMENT, "maxTranslations")).toBe(-1)
-    expect(limit(PRO, "maxDevices")).toBe(-1)
+    expect(limit(PRO, "maxDevices")).toBe(5)
   })
 
   it("treats -1 as unlimited", () => {
@@ -99,23 +117,18 @@ describe("planLabel", () => {
     trialEnd,
   })
 
-  it("labels Free as Free (never a trial)", () => {
+  it("labels Free as Free", () => {
     expect(planLabel(FREE_ENTITLEMENT)).toBe("Free")
-    expect(planLabel(mk("free", 123))).toBe("Free")
   })
 
-  it("labels legacy trials as Free", () => {
-    expect(planLabel(mk("pro", 1_800_000_000))).toBe("Free")
-    expect(planLabel(mk("starter", 1_800_000_000))).toBe("Free")
+  it("labels paid tiers by name", () => {
+    expect(planLabel(mk("starter", null))).toBe("Starter")
+    expect(planLabel(mk("pro", null))).toBe("Pro")
+    expect(planLabel(mk("admin-owned", null))).toBe("Admin Owned")
   })
 
-  it("labels legacy paid subscriptions as Free", () => {
-    expect(planLabel(mk("starter", null))).toBe("Free")
-    expect(planLabel(mk("pro", null))).toBe("Free")
-  })
-
-  it("labels custom legacy tiers as Free", () => {
-    expect(planLabel(mk("admin-owned", null))).toBe("Free")
+  it("marks trials", () => {
+    expect(planLabel(mk("pro", 1_800_000_000))).toBe("Pro (trial)")
   })
 })
 
@@ -140,8 +153,8 @@ describe("trialRemaining", () => {
 })
 
 describe("FREE_ENTITLEMENT", () => {
-  it("includes the full free capability catalog without platform minutes", () => {
-    expect(FREE_ENTITLEMENT.features).toHaveLength(31)
+  it("mirrors LumenBO's Free tier without platform minutes", () => {
+    expect(FREE_ENTITLEMENT.features).toHaveLength(8)
     expect(FREE_ENTITLEMENT.tier).toBe("free")
     expect(FREE_ENTITLEMENT.trialEnd).toBeNull()
     expect(FREE_ENTITLEMENT.limits.maxTranscriptionMinutes).toBe(0)

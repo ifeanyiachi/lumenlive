@@ -13,16 +13,16 @@ import {
 
 /**
  * Shown when the platform blocks transcription for a signed-in user (portalplan
- * D2-06): allowance spent or the platform key unset. Points the operator at the
- * account portal, where they configure their provider keys. Distinct from
+ * D2-06): no plan, trial minutes spent, or the platform key unset. Points the
+ * operator at the account's billing page to choose or upgrade a plan. Distinct from
  * `SignInPrompt`, which handles the anonymous "not signed in yet" case.
  */
 
 /**
- * The account portal's transcription page, on the app/dashboard host
+ * The account portal's billing page, on the app/dashboard host
  * (`app.lumenlive.xyz`), built from `VITE_LUMENLIVE_APP_URL`. See `lib/app-urls`.
  */
-const PORTAL_URL = appUrl("/account/transcription")
+const PORTAL_URL = appUrl("/account/billing")
 
 interface TranscriptionBlockedPromptProps {
   open: boolean

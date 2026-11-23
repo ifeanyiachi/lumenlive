@@ -26,6 +26,7 @@ import {
   getActiveTranscriptionSession,
   stopAndClearTranscription,
 } from "@/services/transcription-session"
+import { requireFeature } from "@/components/entitlements/require-feature"
 import { useTauriEvent } from "./use-tauri-event"
 
 interface TranscriptPartialPayload {
@@ -91,16 +92,25 @@ async function startTranscriptionOnce(
 
   const auth = useAuthStore.getState()
   const token = auth.token
-  // Transcription is the only application capability that requires sign-in.
-  // Offline models need an account too, but do not need a network key.
+  // Transcription requires sign-in. Offline models need an account too, but do
+  // not need a network key.
   if (!token) {
     transcript.setConnectionStatus("disconnected")
     if (options.onSignInRequired) options.onSignInRequired()
     else
       toast.error("Sign in to transcribe", {
-        description:
-          "Sign in to use transcription. All other features are free.",
+        description: "Sign in to your LumenLive account to use transcription.",
       })
+    return "failed"
+  }
+
+  // On-device transcription is a plan feature; cloud transcription is gated by
+  // the server's key resolution below.
+  if (
+    isOfflineProvider &&
+    !requireFeature("offline_stt", "On-device transcription")
+  ) {
+    transcript.setConnectionStatus("disconnected")
     return "failed"
   }
 
@@ -149,10 +159,9 @@ async function startTranscriptionOnce(
   }
 
   let apiKey: string
-  // Server-authoritative backend choice; lumenbo names the provider the minted
-  // key targets. Absent on older responses → default to Soniox (the only cloud
-  // backend).
-  let provider: SttProviderId = "soniox"
+  // Soniox is the only cloud backend; `decideTranscriptionStart` refuses a key
+  // for any other provider.
+  const provider: SttProviderId = "soniox"
   try {
     // The server binds each temporary key to an already-activated desktop.
     // This is server-side attribution, not a client-side entitlement check.
@@ -187,8 +196,6 @@ async function startTranscriptionOnce(
     }
 
     apiKey = decision.key
-    // Route the server-minted key to its provider; older responses use Soniox.
-    provider = resolution.provider ?? "soniox"
     // Replace the prior session binding only once a fresh server resolution
     // is ready, so a final usage delta from a just-stopped session is not
     // lost during key rotation/restart.

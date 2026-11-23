@@ -88,9 +88,25 @@ describe("use-transcription", () => {
     })
 
     it("starts offline transcription after sign-in without a provider key", async () => {
-      const { useSettingsStore, useAuthStore, transcriptionActions } =
-        await loadModules()
+      const {
+        useSettingsStore,
+        useAuthStore,
+        useEntitlementsStore,
+        transcriptionActions,
+      } = await loadModules()
       signIn(useAuthStore)
+      useEntitlementsStore.setState({
+        entitlement: {
+          tier: "pro",
+          features: ["offline_stt"],
+          limits: {
+            maxDevices: 1,
+            maxTranslations: -1,
+            maxTranscriptionMinutes: 0,
+          },
+          trialEnd: null,
+        },
+      })
       useSettingsStore.setState({ transcriptionProvider: "nemotron" })
       mockInvoke.mockResolvedValue(undefined)
       await transcriptionActions.start()
@@ -99,6 +115,18 @@ describe("use-transcription", () => {
         expect.objectContaining({ provider: "nemotron", apiKey: "" })
       )
       expect(mockPullKey).not.toHaveBeenCalled()
+    })
+
+    it("refuses offline transcription when the plan lacks offline_stt", async () => {
+      const { useSettingsStore, useAuthStore, transcriptionActions } =
+        await loadModules()
+      signIn(useAuthStore)
+      useSettingsStore.setState({ transcriptionProvider: "nemotron" })
+      await transcriptionActions.start()
+      expect(mockInvoke).not.toHaveBeenCalledWith(
+        "start_transcription",
+        expect.anything()
+      )
     })
 
     it("starts with an account's own key without platform minutes", async () => {
@@ -174,7 +202,7 @@ describe("use-transcription", () => {
       )
     })
 
-    it.each(["soniox", "deepgram"] as const)(
+    it.each(["soniox"] as const)(
       "relays the server-chosen %s provider into the invoke",
       async (provider) => {
         mockInvoke.mockResolvedValue(undefined)

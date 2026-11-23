@@ -28,13 +28,11 @@ pub enum TranscriptEvent {
     Disconnected,
 }
 
-/// Which STT backend to construct. Soniox is the cloud default; Deepgram is an
-/// alternative cloud provider and Nemotron runs on-device, all behind the same
-/// [`crate::SttProvider`] trait.
+/// Which STT backend to construct. Soniox is the cloud provider and Nemotron
+/// runs on-device, both behind the same [`crate::SttProvider`] trait.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SttBackend {
     Soniox,
-    Deepgram,
     Nemotron,
 }
 

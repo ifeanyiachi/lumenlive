@@ -216,7 +216,7 @@
   "account": {
     "signIn": {
       "title": "Sign in to LumenLive",
-      "description": "All features are free. Sign in only to use transcription.",
+      "description": "Sign in to unlock your plan's features and transcription on this device.",
       "action": "Sign in"
     },
     "browser": {

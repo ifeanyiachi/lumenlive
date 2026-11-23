@@ -1,10 +1,8 @@
 //! STT provider construction. Branches on [`SttBackend`] so the pipeline can run
-//! Soniox (cloud default), Deepgram Nova-3, or Nemotron (on-device) behind the same
-//! [`SttProvider`] trait.
+//! Soniox (cloud) or Nemotron (on-device) behind the same [`SttProvider`] trait.
 
 use lumenlive_stt::{
-    DeepgramClient, NemotronClient, NemotronConfig, SonioxClient, SonioxConfig, SttBackend,
-    SttProvider,
+    NemotronClient, NemotronConfig, SonioxClient, SonioxConfig, SttBackend, SttProvider,
 };
 use std::path::PathBuf;
 
@@ -19,7 +17,6 @@ pub(super) fn build_provider(
 ) -> Result<Box<dyn SttProvider>, String> {
     match backend {
         SttBackend::Soniox => build_soniox(api_key),
-        SttBackend::Deepgram => build_deepgram(api_key),
         SttBackend::Nemotron => build_nemotron(model_dir),
     }
 }
@@ -43,18 +40,6 @@ fn build_nemotron(model_dir: Option<PathBuf>) -> Result<Box<dyn SttProvider>, St
         sample_rate: 16_000,
         num_threads,
     })))
-}
-
-fn build_deepgram(api_key: String) -> Result<Box<dyn SttProvider>, String> {
-    let key = resolve_key(api_key, "DEEPGRAM_API_KEY");
-    if key.is_empty() {
-        return Err(
-            "No Deepgram key provided. Configure it in the account portal or set DEEPGRAM_API_KEY."
-                .into(),
-        );
-    }
-    log::info!("Starting Deepgram Nova-3 transcription");
-    Ok(Box::new(DeepgramClient::new(key)))
 }
 
 /// Soniox real-time (`stt-rt-v5`). Key falls back to `SONIOX_API_KEY`. The client
@@ -95,7 +80,6 @@ fn resolve_key(api_key: String, env_var: &str) -> String {
 /// default to the Soniox cloud backend.
 pub(super) fn parse_backend(provider: Option<&str>) -> SttBackend {
     match provider {
-        Some(p) if p.eq_ignore_ascii_case("deepgram") => SttBackend::Deepgram,
         Some(p) if p.eq_ignore_ascii_case("nemotron") => SttBackend::Nemotron,
         _ => SttBackend::Soniox,
     }
@@ -106,9 +90,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn routes_deepgram_and_preserves_legacy_default() {
-        assert_eq!(parse_backend(Some("deepgram")), SttBackend::Deepgram);
-        assert_eq!(parse_backend(Some("Deepgram")), SttBackend::Deepgram);
+    fn routes_nemotron_and_defaults_to_soniox() {
         assert_eq!(parse_backend(Some("nemotron")), SttBackend::Nemotron);
         assert_eq!(parse_backend(None), SttBackend::Soniox);
         assert_eq!(parse_backend(Some("soniox")), SttBackend::Soniox);

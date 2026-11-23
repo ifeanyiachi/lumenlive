@@ -192,7 +192,7 @@
   "account": {
     "signIn": {
       "title": "Iniciar sesión en LumenLive",
-      "description": "Todas las funciones son gratuitas. Inicia sesión solo para usar la transcripción.",
+      "description": "Inicia sesión para desbloquear las funciones de tu plan y la transcripción en este dispositivo.",
       "action": "Iniciar sesión"
     },
     "browser": {

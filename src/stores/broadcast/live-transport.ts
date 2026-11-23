@@ -14,6 +14,7 @@ import { useThemesStore } from "@/stores/themes"
 import { toWebContentPayload } from "@/lib/broadcast/web-payload"
 import type { BroadcastState, BroadcastSource } from "./types"
 import { clearWebOutputs, emitVisibility } from "./internals"
+import { notifyTakeBlocked } from "./take-blocked"
 
 // Monotonic counter stamped onto each presented LiveWeb so re-presenting the
 // same video produces a distinct object identity for the preview to remount on.
@@ -203,7 +204,10 @@ export const createLiveTransportSlice: StateCreator<
       // remote control) can bypass it. On a blocked take we commit nothing and
       // leave the item staged, returning the feature the caller should prompt for.
       const feature = requiredLiveFeature(s)
-      if (feature && !can(feature)) return feature
+      if (feature && !can(feature)) {
+        notifyTakeBlocked(feature)
+        return feature
+      }
       set({ previewPending: false })
       if (s.previewWeb) commitWebLive(s.previewWeb, s.previewSource)
       else if (s.previewMedia) commitMediaLive(s.previewMedia, s.previewSource)

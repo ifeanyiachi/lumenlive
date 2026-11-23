@@ -52,13 +52,10 @@ describe("takeEditedVerseLive", () => {
     expect(broadcastState.takeToLive).toHaveBeenCalledTimes(1)
   })
 
-  it("surfaces an upgrade prompt when the take is blocked by entitlement", () => {
+  it("leaves a blocked take's prompt to the store notifier", () => {
     broadcastState.takeToLive.mockReturnValue("media_video_audio")
     takeEditedVerseLive(RENDER)
-    expect(requireFeatureMock).toHaveBeenCalledWith(
-      "media_video_audio",
-      "Video & audio output",
-      undefined
-    )
+    expect(broadcastState.takeToLive).toHaveBeenCalledTimes(1)
+    expect(requireFeatureMock).not.toHaveBeenCalled()
   })
 })

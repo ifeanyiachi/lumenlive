@@ -5,9 +5,9 @@ import type { Entitlement, Limits } from "@/lib/entitlements"
 import { getMachineId, verifyLicense } from "@/services/licensing-gateway"
 
 /**
- * All capabilities are free at startup, after sign-out, and with legacy tokens.
- * Verified device tokens are retained for authenticated transcription sessions;
- * their historical feature lists and limits never reduce application access.
+ * The active entitlement comes from the verified LumenBO license token. At
+ * startup (before hydrate), after sign-out, or when the token is invalid or
+ * lapsed, the app falls back to the Free entitlement.
  */
 
 const LICENSE_FILE = "license.json"
@@ -91,7 +91,7 @@ export const useEntitlementsStore = create<EntitlementsState>((set, get) => ({
 
     if (result.valid && result.claims) {
       set({
-        entitlement: entitlements.FREE_ENTITLEMENT,
+        entitlement: entitlements.fromClaims(result.claims),
         reason: "ok",
         licenseToken: token,
         lastValidatedAt,
@@ -115,7 +115,7 @@ export const useEntitlementsStore = create<EntitlementsState>((set, get) => ({
   },
 
   restore: async (snapshot) => {
-    set({ ...snapshot, entitlement: entitlements.FREE_ENTITLEMENT })
+    set({ ...snapshot })
     await persistLicense(snapshot.licenseToken, snapshot.lastValidatedAt)
   },
 
