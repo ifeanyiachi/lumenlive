@@ -113,8 +113,8 @@ if (window.location.pathname === "/settings-variations") {
         // blocked builds never start dashboard or broadcast hooks.
         initUpdateNotifier(),
         // Restore the account session + license offline, then refresh it from
-        // LumenBO in the background. Never blocks boot — the app defaults to Free
-        // on any failure.
+        // LumenBO in the background if a day has passed. Never blocks boot —
+        // the app defaults to Free on any failure.
         bootstrapLicensing(),
       ])
     )
@@ -131,7 +131,7 @@ if (window.location.pathname === "/settings-variations") {
         </StrictMode>
       )
       if (useUpdateStore.getState().policyStatus !== "blocked") {
-        // Refresh the license while the app is in use (periodically and on focus).
+        // Refresh the license once a day while the app is in use.
         // A full webview reload recreates this module, so nothing stacks.
         startRevalidationLoop()
         // Anonymous launch heartbeat. Fired after hydration so the opt-out has

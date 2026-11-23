@@ -617,24 +617,47 @@ describe("revalidate", () => {
 })
 
 describe("licenseRefreshDue", () => {
-  const MIN = 5 * 60 * 1000
+  const HOUR = 60 * 60 * 1000
+  const DAY = 24 * HOUR
+  const now = 10 * DAY
 
   it("never refreshes without a license", () => {
-    expect(licenseRefreshDue(false, null, 1_000_000, MIN)).toBe(false)
+    expect(
+      licenseRefreshDue({
+        hasLicense: false,
+        lastValidatedAt: null,
+        lastAttemptAt: null,
+        now,
+      })
+    ).toBe(false)
   })
 
-  it("refreshes when nothing has been attempted yet", () => {
-    expect(licenseRefreshDue(true, null, 1_000_000, MIN)).toBe(true)
+  it("refreshes a license that was never validated", () => {
+    expect(
+      licenseRefreshDue({
+        hasLicense: true,
+        lastValidatedAt: null,
+        lastAttemptAt: null,
+        now,
+      })
+    ).toBe(true)
   })
 
-  it("throttles refreshes inside the minimum gap", () => {
-    expect(licenseRefreshDue(true, 1_000_000, 1_000_000 + MIN - 1, MIN)).toBe(
+  it("refreshes once a day after the last successful refresh", () => {
+    const base = { hasLicense: true, lastAttemptAt: null, now }
+    expect(licenseRefreshDue({ ...base, lastValidatedAt: now - DAY + 1 })).toBe(
       false
     )
-    expect(licenseRefreshDue(true, 1_000_000, 1_000_000 + MIN, MIN)).toBe(true)
+    expect(licenseRefreshDue({ ...base, lastValidatedAt: now - DAY })).toBe(
+      true
+    )
   })
 
-  it("always refreshes at launch (zero gap)", () => {
-    expect(licenseRefreshDue(true, 1_000_000, 1_000_000, 0)).toBe(true)
+  it("retries a failed refresh at most hourly", () => {
+    const base = { hasLicense: true, lastValidatedAt: now - 2 * DAY, now }
+    expect(licenseRefreshDue({ ...base, lastAttemptAt: now - HOUR + 1 })).toBe(
+      false
+    )
+    expect(licenseRefreshDue({ ...base, lastAttemptAt: now - HOUR })).toBe(true)
   })
 })

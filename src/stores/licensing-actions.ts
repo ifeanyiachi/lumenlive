@@ -32,13 +32,15 @@ import {
  *
  *   sign in ─▶ activate this device ─▶ verify the minted token ─▶ set tier
  *   launch  ─▶ hydrate persisted session + token (offline) ─▶ background revalidate
- *   in use  ─▶ revalidate on focus and every 15 min (picks up plan changes)
+ *   daily   ─▶ revalidate once a day while in use (picks up plan changes)
  */
 
-/** Background refresh cadence while the app stays open. */
-const REFRESH_INTERVAL_MS = 15 * 60 * 1000
-/** Minimum gap between refreshes triggered by the app coming back into use. */
-const REFRESH_MIN_GAP_MS = 5 * 60 * 1000
+/** Refresh the license once a day (since the last successful refresh). */
+const REFRESH_EVERY_MS = 24 * 60 * 60 * 1000
+/** How often to check whether a refresh is due while the app stays open. */
+const REFRESH_CHECK_INTERVAL_MS = 60 * 60 * 1000
+/** Minimum gap between attempts, so a failing refresh (offline) retries hourly. */
+const REFRESH_RETRY_GAP_MS = 60 * 60 * 1000
 
 // A validation response contains a complete entitlement token. Keep refreshes
 // and team switches in one queue so an older request cannot finish after a
@@ -448,33 +450,40 @@ export function revalidate(): Promise<RevalidateResult> {
 let lastRefreshAttemptAt: number | null = null
 
 /**
- * Whether a license refresh should run now: there is a license to refresh and
- * no attempt (successful or not) has started within `minGapMs`. Attempts are
- * tracked rather than successes so an offline device doesn't retry on every
- * focus change.
+ * Whether a license refresh should run now: there is a license, the last
+ * successful refresh is at least a day old (or never happened), and no attempt
+ * has started within the retry gap. Attempts are tracked separately so an
+ * offline device retries at most hourly rather than on every focus change.
  */
-export function licenseRefreshDue(
-  hasLicense: boolean,
-  lastAttemptAt: number | null,
-  now: number,
-  minGapMs: number = REFRESH_MIN_GAP_MS
-): boolean {
+export function licenseRefreshDue(input: {
+  hasLicense: boolean
+  lastValidatedAt: number | null
+  lastAttemptAt: number | null
+  now: number
+}): boolean {
+  const { hasLicense, lastValidatedAt, lastAttemptAt, now } = input
   if (!hasLicense) return false
-  return lastAttemptAt == null || now - lastAttemptAt >= minGapMs
+  const stale =
+    lastValidatedAt == null || now - lastValidatedAt >= REFRESH_EVERY_MS
+  const canRetry =
+    lastAttemptAt == null || now - lastAttemptAt >= REFRESH_RETRY_GAP_MS
+  return stale && canRetry
 }
 
 /**
- * Refresh the license from LumenBO when one is due, so plan changes (upgrade,
- * downgrade, lapse) reach this device while it is in use. Never throws.
+ * Refresh the license from LumenBO when one is due (once a day), so plan
+ * changes reach this device while it is in use. Never throws.
  */
-export function refreshLicenseIfDue(
-  minGapMs: number = REFRESH_MIN_GAP_MS
-): void {
+export function refreshLicenseIfDue(): void {
   const now = Date.now()
-  const hasLicense = !!useEntitlementsStore.getState().licenseToken
-  if (!licenseRefreshDue(hasLicense, lastRefreshAttemptAt, now, minGapMs)) {
-    return
-  }
+  const { licenseToken, lastValidatedAt } = useEntitlementsStore.getState()
+  const due = licenseRefreshDue({
+    hasLicense: !!licenseToken,
+    lastValidatedAt,
+    lastAttemptAt: lastRefreshAttemptAt,
+    now,
+  })
+  if (!due) return
   lastRefreshAttemptAt = now
   void revalidate()
 }
@@ -522,22 +531,20 @@ export async function bootstrapLicensing(): Promise<void> {
         // verified license for offline launch.
       }
     }
-    // Every launch refreshes the license so the plan is current.
-    refreshLicenseIfDue(0)
+    refreshLicenseIfDue()
   } catch {
     // Any failure just leaves the app on the Free default.
   }
 }
 
 /**
- * Keep the license fresh while the app is in use: refresh every
- * {@link REFRESH_INTERVAL_MS}, and whenever the window regains focus or becomes
- * visible (throttled to {@link REFRESH_MIN_GAP_MS}). Returns a disposer that
- * removes the timer and listeners. Mount-scoped so a webview reload doesn't
- * stack them.
+ * Keep the license refreshed once a day while the app is in use: check hourly,
+ * and whenever the window regains focus or becomes visible, and refresh when
+ * the last successful refresh is a day old. Returns a disposer that removes the
+ * timer and listeners. Mount-scoped so a webview reload doesn't stack them.
  */
 export function startRevalidationLoop(): () => void {
-  const id = setInterval(() => refreshLicenseIfDue(), REFRESH_INTERVAL_MS)
+  const id = setInterval(() => refreshLicenseIfDue(), REFRESH_CHECK_INTERVAL_MS)
   const onFocus = () => refreshLicenseIfDue()
   const onVisibility = () => {
     if (document.visibilityState === "visible") refreshLicenseIfDue()
