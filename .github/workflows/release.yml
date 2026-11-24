@@ -1,12 +1,16 @@
-# Build signed Windows installers and publish them to GitHub Releases.
+# Build signed Windows installers and publish them to the R2 downloads bucket
+# (served at https://downloads.lumenlive.xyz) and to GitHub Releases.
 # Tag pushes always publish; manual runs can build private artifacts only.
 # Runner selection: dispatch input, then DEFAULT_RELEASE_RUNNER, then self-hosted.
 # Self-hosted runners require Git Bash, GitHub CLI, and ASSETS_DIR containing the
 # runtime assets (data/, models/, embeddings/, sdk/, src-tauri/libs/).
 # Cloud builds fetch the pinned runtime-assets release using GITHUB_TOKEN.
-# Required secrets: TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
+# Required secrets: TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD,
+# and CLOUDFLARE_API_TOKEN (R2 object write) / CLOUDFLARE_ACCOUNT_ID for R2.
 # GitHub Actions must be allowed to create releases (contents: write below).
-# Public downloads require this repository to remain public.
+# Installed desktops from before the R2 move only read
+# releases/latest/download/latest.json, so the GitHub release (with latest.json)
+# must keep being published; its installer URL points at R2.
 # Before publishing, bump both package.json and src-tauri/tauri.conf.json.
 # Published versions cannot be replaced: bump the version for another build.
 name: Release build
@@ -24,7 +28,7 @@ on:
           - cloud
         default: self-hosted
       publish:
-        description: "Publish to GitHub Releases (off = private build artifact only)"
+        description: "Publish to R2 and GitHub Releases (off = private build artifact only)"
         type: boolean
         default: true
 
@@ -36,9 +40,11 @@ concurrency:
   group: lumenlive-release
   cancel-in-progress: false
 
-# Pinned runtime assets used by cloud builds.
 env:
-  DL_BASE: https://github.com/ifeanyiachi/lumenlive/releases/download
+  # Public downloads: R2 bucket and the custom domain that serves it.
+  R2_BUCKET: lumenlive-downloads
+  DOWNLOADS_BASE: https://downloads.lumenlive.xyz
+  # Pinned runtime assets used by cloud builds.
   ASSETS_TAG: assets-v4
   ASSETS_TAR: lumenlive-runtime-assets-v4.tar
   ASSETS_SHA256: 041f2f7319bf9aa2d7af769bb32c422ace2f947339ec18a7a2799d48b9fdb7ff
@@ -163,8 +169,11 @@ jobs:
           if (-not $prod) { Write-Host "::error::Production API URL was not found in the frontend bundle"; exit 1 }
           Write-Host "Production API URL validation passed."
 
-      # Tauri updater manifest points to an immutable, versioned GitHub asset.
-      # The website manifest is separate because it uses a different JSON shape.
+      # Tauri updater manifest points to the immutable, versioned R2 object
+      # (desktop/<version>/LumenLive-x64-setup.exe). The same latest.json is
+      # published to R2 and GitHub, so old desktops that only read GitHub also
+      # download from R2. The website manifest is separate because it uses a
+      # different JSON shape.
       - name: Build update manifest (latest.json)
         if: ${{ github.ref_type == 'tag' || inputs.publish }}
         shell: powershell
@@ -175,7 +184,7 @@ jobs:
           $sigPath = "$($exe.FullName).sig"
           if (-not (Test-Path $sigPath)) { Write-Host "::error::No .sig next to installer ($sigPath) - are TAURI_SIGNING_* secrets set?"; exit 1 }
           $sig = (Get-Content $sigPath -Raw).Trim()
-          $url = "$env:DL_BASE/v$version/LumenLive-x64-setup.exe"
+          $url = "$env:DOWNLOADS_BASE/desktop/$version/LumenLive-x64-setup.exe"
 
           $manifest = [ordered]@{
             version   = $version
@@ -196,13 +205,88 @@ jobs:
           finally { $stream.Dispose(); $hasher.Dispose() }
           $encoding = New-Object System.Text.UTF8Encoding($false)
           [System.IO.File]::WriteAllText((Join-Path $PWD 'LumenLive-x64-setup.exe.sha256'), "$sha  LumenLive-x64-setup.exe`n", $encoding)
-          $website = [ordered]@{ version = "v$version"; sha256 = $sha; published = $manifest.pub_date }
+          $website = [ordered]@{ version = "v$version"; sha256 = $sha; published = $manifest.pub_date; url = $url; sha256Url = "$url.sha256" }
           [System.IO.File]::WriteAllText((Join-Path $PWD 'download-latest.json'), ($website | ConvertTo-Json), $encoding)
           Add-Content -Path $env:GITHUB_ENV -Value "APP_VERSION=$version" -Encoding ascii
           Write-Host "Generated latest.json:"; Get-Content latest.json
 
+      # Runs before anything is uploaded: a published GitHub release means this
+      # version already shipped, and overwriting its R2 installer would break
+      # the signature every existing latest.json carries for it. A draft (from a
+      # run that failed part-way) may be resumed.
+      - name: Refuse to republish a shipped version
+        if: ${{ github.ref_type == 'tag' || inputs.publish }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="v${APP_VERSION}"
+          if draft=$(gh release view "$tag" --json isDraft --jq '.isDraft'); then
+            if [ "$draft" != "true" ]; then
+              echo "::error::Release $tag is already published. Bump the app version."
+              exit 1
+            fi
+          fi
+
+      # wrangler is a Node CLI; self-hosted runners aren't guaranteed to have it.
+      - name: Set up Node (for wrangler)
+        if: ${{ github.ref_type == 'tag' || inputs.publish }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Order matters: versioned files first, then verify the public URL serves
+      # the installer, then the moving manifests. A manifest therefore never
+      # points at a missing installer, and a failure here stops the job before
+      # GitHub's latest.json (read by every older desktop) is touched. Note that
+      # `wrangler r2 object put` caps objects at 300 MiB.
+      - name: Upload to R2
+        if: ${{ github.ref_type == 'tag' || inputs.publish }}
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets are not set."
+            exit 1
+          fi
+          # r2put <key> <file> <content-type> <cache-control>
+          r2put() {
+            echo "Uploading $2 -> $R2_BUCKET/$1"
+            npx --yes wrangler@4 r2 object put "$R2_BUCKET/$1" --file "$2" \
+              --content-type "$3" --cache-control "$4" --remote
+          }
+          immutable="public, max-age=31536000, immutable"
+          dir="desktop/${APP_VERSION}"
+          r2put "$dir/LumenLive-x64-setup.exe" LumenLive-x64-setup.exe application/octet-stream "$immutable"
+          r2put "$dir/LumenLive-x64-setup.exe.sig" LumenLive-x64-setup.exe.sig text/plain "$immutable"
+          r2put "$dir/LumenLive-x64-setup.exe.sha256" LumenLive-x64-setup.exe.sha256 text/plain "$immutable"
+
+          # Prove the custom domain serves the exact bytes before any manifest
+          # advertises them (catches a missing domain binding or wrong bucket).
+          url="$DOWNLOADS_BASE/$dir/LumenLive-x64-setup.exe"
+          expected=$(awk '{print $1}' LumenLive-x64-setup.exe.sha256)
+          actual=$(curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "$url" | sha256sum | awk '{print $1}')
+          if [ "$actual" != "$expected" ]; then
+            # On a resumed draft the edge may still cache an earlier upload of
+            # this version; shipping now would pair it with a new signature.
+            echo "::error::$url does not serve the uploaded installer (sha256 $actual, expected $expected). Check the custom domain, or purge that URL from the Cloudflare cache / bump the version."
+            exit 1
+          fi
+          echo "Verified $url"
+
+          r2put desktop/latest.json latest.json application/json no-cache
+          r2put desktop/download-latest.json download-latest.json application/json no-cache
+
       # Stage all assets on a draft before making the release the latest.
       # Refuse to overwrite a published build, preserving updater signatures.
+      # latest.json here is the same file as on R2 (installer URL on R2); it is
+      # what every desktop built before the R2 move checks for updates.
       - name: Publish to GitHub Releases
         if: ${{ github.ref_type == 'tag' || inputs.publish }}
         shell: bash
