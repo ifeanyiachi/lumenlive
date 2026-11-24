@@ -26,9 +26,20 @@ import {
 const STORE_FILE = "updates.json"
 const DISMISSED_KEY = "dismissedVersion"
 const MINIMUM_SUPPORTED_KEY = "minimumSupportedVersion"
-const UPDATE_MANIFEST_URL =
-  import.meta.env.VITE_UPDATE_MANIFEST_URL ??
-  "https://github.com/ifeanyiachi/lumenlive/releases/latest/download/latest.json"
+
+/**
+ * Where the policy is read from, in order — mirrors `plugins.updater.endpoints`
+ * in tauri.conf.json. The R2 custom domain is primary; the GitHub release copy
+ * stays as a fallback (and is what builds before the move still read). An
+ * explicit VITE_UPDATE_MANIFEST_URL replaces the list entirely.
+ */
+export const UPDATE_MANIFEST_URLS: readonly string[] = import.meta.env
+  .VITE_UPDATE_MANIFEST_URL
+  ? [import.meta.env.VITE_UPDATE_MANIFEST_URL]
+  : [
+      "https://downloads.lumenlive.xyz/desktop/latest.json",
+      "https://github.com/ifeanyiachi/lumenlive/releases/latest/download/latest.json",
+    ]
 
 export interface UpdatePolicy {
   /** Null means the server has not activated mandatory updates. */
@@ -63,11 +74,27 @@ export async function checkForUpdate(): Promise<AvailableUpdate | null> {
  * Read the mandatory-update policy from the same signed-release manifest used
  * by Tauri. `minimumSupportedVersion` is an application policy field; Tauri
  * ignores it while parsing the manifest, so it is read separately here.
+ *
+ * Tries each of UPDATE_MANIFEST_URLS in order, like the Tauri updater does, so
+ * an outage of one host doesn't drop the policy. Throws the last failure only
+ * when every endpoint fails (callers then fall back to the cached policy).
  */
 export async function fetchUpdatePolicy(): Promise<UpdatePolicy> {
+  let lastError: unknown = new Error("No update manifest endpoints configured")
+  for (const url of UPDATE_MANIFEST_URLS) {
+    try {
+      return await fetchUpdatePolicyFrom(url)
+    } catch (err) {
+      lastError = err
+    }
+  }
+  throw lastError
+}
+
+async function fetchUpdatePolicyFrom(url: string): Promise<UpdatePolicy> {
   const response = await invoke<RawResponse>("licensing_request", {
     req: {
-      url: UPDATE_MANIFEST_URL,
+      url,
       method: "GET",
       token: null,
       origin: null,
