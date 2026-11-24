@@ -34,17 +34,22 @@ const PROGRESS_EVENT: &str = "store:progress";
 /// URL of the store catalog manifest (JSON). Fetched in Rust so it isn't subject
 /// to the webview CSP; validated against [`ALLOWED_HOSTS`] like any download.
 ///
-/// Served as an asset of the fixed-tag `bible-store` GitHub release (published
-/// by `data/build-store-upload.ts`). The tag is deliberately pinned rather than
-/// `releases/latest`, which tracks app releases and would move under us.
-const MANIFEST_URL: &str =
-    "https://github.com/ifeanyiachi/lumenlive/releases/download/bible-store/manifest.json";
+/// Served from the `bible-store/` prefix of the `lumenlive-downloads` R2 bucket
+/// via its custom domain (published by `data/build-store-upload.ts`). Builds
+/// before this moved still fetch the fixed-tag `bible-store` GitHub release.
+const MANIFEST_URL: &str = "https://downloads.lumenlive.xyz/bible-store/manifest.json";
 
 /// Hosts the store is allowed to download from — checked on the initial URL
 /// *and* every redirect hop, so a tampered manifest can't point downloads at an
-/// arbitrary origin (SSRF / drive-by). GitHub release downloads 302 from
-/// `github.com` to a signed URL on one of its asset CDN hosts.
+/// arbitrary origin (SSRF / drive-by).
+///
+/// `downloads.lumenlive.xyz` is the R2 custom domain (served directly, no
+/// redirect). The GitHub hosts stay so manifests that still list release-asset
+/// URLs keep installing: those 302 from `github.com` to a signed URL on one of
+/// its asset CDN hosts. Raw `*.r2.dev` bucket URLs are deliberately absent —
+/// only the custom domain is a store origin.
 const ALLOWED_HOSTS: &[&str] = &[
+    "downloads.lumenlive.xyz",
     "github.com",
     "release-assets.githubusercontent.com",
     "objects.githubusercontent.com",
@@ -398,6 +403,27 @@ mod tests {
     }
 
     #[test]
+    fn manifest_is_served_from_the_downloads_domain() {
+        let parsed = url::Url::parse(MANIFEST_URL).unwrap();
+        assert_eq!(parsed.host_str(), Some("downloads.lumenlive.xyz"));
+        assert_eq!(parsed.path(), "/bible-store/manifest.json");
+    }
+
+    #[test]
+    fn accepts_downloads_domain() {
+        assert!(validate_url("https://downloads.lumenlive.xyz/bible-store/web.db.zst").is_ok());
+        assert!(is_allowed_host("Downloads.LumenLive.xyz"));
+        assert!(validate_url("http://downloads.lumenlive.xyz/bible-store/web.db.zst").is_err());
+    }
+
+    #[test]
+    fn rejects_lookalikes_of_the_downloads_domain() {
+        assert!(validate_url("https://evil.downloads.lumenlive.xyz/web.db.zst").is_err());
+        assert!(validate_url("https://downloads.lumenlive.xyz.evil.example/web.db.zst").is_err());
+        assert!(validate_url("https://lumenlive.xyz/bible-store/web.db.zst").is_err());
+    }
+
+    #[test]
     fn accepts_github_release_asset_hosts() {
         assert!(validate_url(
             "https://github.com/ifeanyiachi/lumenlive/releases/download/bible-store/web.db.zst"
@@ -413,7 +439,9 @@ mod tests {
         assert!(validate_url("http://github.com/x/y/releases/download/t/a.db.zst").is_err());
         assert!(validate_url("https://evil.example.com/web.db.zst").is_err());
         assert!(validate_url("https://github.com.evil.example/web.db.zst").is_err());
-        // The retired R2 bucket is no longer a store host.
+        // Raw r2.dev bucket URLs (the retired bucket, or the new bucket's dev
+        // URL) are never store hosts — only the custom domain is.
         assert!(validate_url("https://pub-82480c48c8b84f8ca5162b8d42bd99d0.r2.dev/x").is_err());
+        assert!(validate_url("https://lumenlive-downloads.r2.dev/bible-store/web.db.zst").is_err());
     }
 }
