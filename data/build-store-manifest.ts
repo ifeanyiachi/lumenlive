@@ -7,11 +7,11 @@
  *
  * NOTE: superseded for publishing by `data/build-store-upload.ts`, whose
  * manifest is the one the app fetches (`MANIFEST_URL` in
- * `commands/resource_store.rs`). The store is hosted as flat assets on the
- * fixed-tag `bible-store` GitHub release; don't upload this script's output
- * there — same-named assets would clobber the real catalog and its hashes. The
- * `.db.zst` URLs it writes point at that release only so the output stays a
- * well-formed manifest for local testing.
+ * `commands/resource_store.rs`). The store is hosted under the `bible-store/`
+ * prefix of the `lumenlive-downloads` R2 bucket; don't upload this script's
+ * output there — same-named objects would clobber the real catalog and its
+ * hashes. The `.db.zst` URLs it writes point at that prefix only so the output
+ * stays a well-formed manifest for local testing.
  *
  * Run: bun run data/build-store-manifest.ts
  * Prereq: bun run data/download-sources.ts  (populates data/sources/*.json)
@@ -50,9 +50,8 @@ const OUT_BIBLES = join(OUT_STORE, "bibles")
 const MANIFEST_VERSION = 1
 /** Per-resource data-schema version — must match `SUPPORTED_RESOURCE_SCHEMA`. */
 const RESOURCE_SCHEMA_VERSION = 1
-/** The GitHub release the artifacts are published under (flat asset names). */
-const STORE_BASE =
-  "https://github.com/ifeanyiachi/lumenlive/releases/download/bible-store"
+/** Where the store's artifacts are served (R2 custom domain, flat names). */
+const STORE_BASE = "https://downloads.lumenlive.xyz/bible-store"
 
 type Distribution = "bundled-free" | "byo-import"
 

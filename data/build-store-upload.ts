@@ -5,17 +5,20 @@
  *   store-upload/bible-translations/manifest.json        — catalog the app fetches
  *   store-upload/bible-translations/<slug>.db.zst        — one compressed DB per translation
  *
- * Publish every file in `bible-translations/` as an asset of the fixed-tag
- * `bible-store` GitHub release, so they serve at
- * .../releases/download/bible-store/manifest.json and .../<slug>.db.zst — the
- * URLs the app's downloader expects (see `MANIFEST_URL` in
- * `src-tauri/src/commands/resource_store.rs`). Release assets are a flat
- * namespace, so file names (not folders) carry the identity; future
- * translations just add assets to the same release.
+ * Publish every file in `bible-translations/` under the `bible-store/` prefix
+ * of the `lumenlive-downloads` R2 bucket, so they serve at
+ * https://downloads.lumenlive.xyz/bible-store/manifest.json and
+ * .../bible-store/<slug>.db.zst — the URLs the app's downloader expects (see
+ * `MANIFEST_URL` in `src-tauri/src/commands/resource_store.rs`). File names
+ * carry the identity; future translations just add objects under the prefix.
  *
- * The tag is pinned (never `latest`) and the release must NOT be marked
- * "latest": the app updater reads `releases/latest/download/latest.json`, so a
- * data release flagged latest would break updates.
+ * Builds from before the R2 move still read the fixed-tag `bible-store` GitHub
+ * release. That release is left frozen rather than kept in sync.
+ *
+ * Pass `--publish` to upload with wrangler after packaging (needs
+ * CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment). The
+ * translation files go up first and manifest.json last, so the catalog never
+ * lists a file that is not yet served.
  *
  * This hosts every OPEN-LICENSED translation present in temp-bible/ (public
  * domain plus CC BY / BY-SA / BY-ND — we redistribute verbatim text, so BY-ND is
@@ -30,7 +33,7 @@
  * (the helloao pipeline records them); older entries fall back to LICENSE_NAME
  * below. Attribution, when set, is carried into the manifest for the UI to show.
  *
- * Run: bun run data/build-store-upload.ts
+ * Run: bun run data/build-store-upload.ts [--publish]
  * Prereq: bun run data/  (the export that produced temp-bible/) — i.e. temp-bible/
  *         must contain <slug>.db.zst files + index.json.
  */
@@ -44,24 +47,33 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
+import { spawnSync } from "node:child_process"
 import { join } from "node:path"
 
 const DATA_DIR = import.meta.dir
 // temp-bible/ lives at the repo root (produced by the per-translation export).
 const SRC = join(DATA_DIR, "..", "temp-bible")
 // One self-contained folder: manifest.json + <slug>.db.zst side by side. Every
-// file in it becomes one asset on the `bible-store` release.
+// file in it becomes one object under the bucket's `bible-store/` prefix.
 const OUT_DIR = join(DATA_DIR, "store-upload", "bible-translations")
 
 const MANIFEST_VERSION = 1
 const RESOURCE_SCHEMA_VERSION = 1
-const GITHUB_REPO = "ifeanyiachi/lumenlive"
+/** R2 bucket holding every public LumenLive download. */
+const R2_BUCKET = "lumenlive-downloads"
 /**
- * Fixed release tag the store is published under. Changing it strands every
+ * Fixed key prefix the store is published under. Changing it strands every
  * installed app, whose `MANIFEST_URL` is compiled in.
  */
-const RELEASE_TAG = "bible-store"
-const STORE_BASE = `https://github.com/${GITHUB_REPO}/releases/download/${RELEASE_TAG}`
+const STORE_PREFIX = "bible-store"
+const STORE_BASE = `https://downloads.lumenlive.xyz/${STORE_PREFIX}`
+/**
+ * Translation files keep stable names across re-exports, so they can't be
+ * cached as immutable: a stale edge copy would fail the app's SHA-256 check.
+ * The manifest must always be fresh so new hashes are seen at once.
+ */
+const ZST_CACHE_CONTROL = "public, max-age=3600"
+const MANIFEST_CACHE_CONTROL = "no-cache"
 
 /**
  * Fallback license name per abbreviation, for older index entries that predate
@@ -240,18 +252,67 @@ function main() {
     `\n✅ Wrote manifest.json — ${resources.length} open-licensed resources hosted`
   )
   console.log(`   📁 ${OUT_DIR}`)
-  // `--latest=false` matters: the updater reads releases/latest, which must
-  // stay pointed at the newest app release.
-  console.log(`\n   Publish to the '${RELEASE_TAG}' GitHub release:`)
-  console.log(
-    `   (first time) gh release create ${RELEASE_TAG} --repo ${GITHUB_REPO} --latest=false --title "Bible store" --notes "Bible translation store data"`
-  )
-  console.log(
-    `   gh release upload ${RELEASE_TAG} --repo ${GITHUB_REPO} --clobber ${OUT_DIR}/*`
-  )
-  console.log(
-    `   Serves at ${STORE_BASE}/manifest.json and ${STORE_BASE}/<slug>.db.zst\n`
-  )
+
+  const uploads = [
+    ...resources.map((r) => ({
+      file: `${r.id}.db.zst`,
+      contentType: "application/zstd",
+      cacheControl: ZST_CACHE_CONTROL,
+    })),
+    // Last, so the catalog never references an object that isn't served yet.
+    {
+      file: "manifest.json",
+      contentType: "application/json",
+      cacheControl: MANIFEST_CACHE_CONTROL,
+    },
+  ]
+
+  if (!process.argv.includes("--publish")) {
+    console.log(
+      `\n   Publish to R2 (${R2_BUCKET}/${STORE_PREFIX}/): bun run data/build-store-upload.ts --publish`
+    )
+    console.log(
+      `   Serves at ${STORE_BASE}/manifest.json and ${STORE_BASE}/<slug>.db.zst\n`
+    )
+    return
+  }
+
+  for (const name of ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]) {
+    if (!process.env[name]) {
+      console.error(`  ❌ ${name} is not set; cannot publish to R2.`)
+      process.exit(1)
+    }
+  }
+  console.log(`\n☁️  Uploading ${uploads.length} objects to R2...\n`)
+  for (const u of uploads) {
+    const key = `${R2_BUCKET}/${STORE_PREFIX}/${u.file}`
+    // `bun x` via the running bun binary: no .cmd shim, so no shell is needed
+    // and arguments with spaces (the cache-control value, paths) stay intact.
+    const result = spawnSync(
+      process.execPath,
+      [
+        "x",
+        "wrangler@4",
+        "r2",
+        "object",
+        "put",
+        key,
+        "--file",
+        join(OUT_DIR, u.file),
+        "--content-type",
+        u.contentType,
+        "--cache-control",
+        u.cacheControl,
+        "--remote",
+      ],
+      { stdio: "inherit" }
+    )
+    if (result.status !== 0) {
+      console.error(`  ❌ Upload failed for ${key}; manifest left unchanged.`)
+      process.exit(1)
+    }
+  }
+  console.log(`\n✅ Published. Serves at ${STORE_BASE}/manifest.json\n`)
 }
 
 main()
