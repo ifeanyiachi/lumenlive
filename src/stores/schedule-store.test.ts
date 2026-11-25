@@ -629,3 +629,46 @@ describe("schedule store importSchedule", () => {
     expect(state.activeScheduleId).toBe(firstId)
   })
 })
+
+describe("schedule store per-service device exclusions", () => {
+  beforeEach(() => {
+    useScheduleStore.setState({ schedules: [], activeScheduleId: null })
+  })
+
+  it("excludes and restores a device on one schedule only", () => {
+    const store = useScheduleStore.getState()
+    const sunday = store.createSchedule("Sunday")
+    const midweek = store.createSchedule("Midweek")
+
+    store.setDeviceExcludedForService(sunday, "dev-1", true)
+    const byId = () =>
+      Object.fromEntries(
+        useScheduleStore.getState().schedules.map((s) => [s.id, s])
+      )
+    expect(byId()[sunday]?.excludedDeviceIds).toEqual(["dev-1"])
+    expect(byId()[midweek]?.excludedDeviceIds).toBeUndefined()
+
+    store.setDeviceExcludedForService(sunday, "dev-1", false)
+    expect(byId()[sunday]?.excludedDeviceIds).toEqual([])
+  })
+
+  it("leaves state untouched when nothing changes", () => {
+    const store = useScheduleStore.getState()
+    const id = store.createSchedule("Sunday")
+    const before = useScheduleStore.getState().schedules
+    store.setDeviceExcludedForService(id, "dev-1", false)
+    store.setDeviceExcludedForService("missing", "dev-1", true)
+    expect(useScheduleStore.getState().schedules).toBe(before)
+  })
+
+  it("does not carry exclusions into a duplicated schedule", () => {
+    const store = useScheduleStore.getState()
+    const id = store.createSchedule("Sunday")
+    store.setDeviceExcludedForService(id, "dev-1", true)
+    store.duplicateSchedule(id)
+
+    const copy = useScheduleStore.getState().schedules[1]
+    expect(copy?.name).toBe("Sunday (Copy)")
+    expect(copy).not.toHaveProperty("excludedDeviceIds")
+  })
+})

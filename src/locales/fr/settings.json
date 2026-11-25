@@ -442,6 +442,10 @@
     "appearance": {
       "name": "Apparence",
       "title": "Apparence"
+    },
+    "collaboration": {
+      "name": "Collaboration",
+      "title": "Collaboration"
     }
   },
   "dialog": {
@@ -473,5 +477,119 @@
     "previewButton": "Exemple de bouton",
     "reset": "Réinitialiser l’apparence",
     "applyFailed": "Impossible de modifier la taille de l’interface. Réessayez ou redémarrez LumenLive."
+  },
+  "collaboration": {
+    "intro": "Permettez aux bénévoles du même réseau de rejoindre cet ordinateur et d'animer le culte ensemble. Cet ordinateur reste l'hôte : il gère les écrans et le programme, et ces règles décident de ce que les autres peuvent faire.",
+    "paidOnly": "La collaboration est incluse dans toutes les formules payantes. Vous pouvez définir les règles dès maintenant ; héberger et rejoindre nécessitent une licence payante sur chaque ordinateur.",
+    "session": {
+      "label": "Session",
+      "host": {
+        "title": "Héberger sur cet ordinateur",
+        "comingSoon": "L'hébergement arrive dans une prochaine mise à jour. Vos règles sont enregistrées et s'appliqueront dès sa sortie."
+      },
+      "name": {
+        "title": "Nom de la session",
+        "placeholder": "ex. Grande salle – Dimanche 9 h",
+        "description": "Affiché aux bénévoles lorsqu'ils cherchent une session à rejoindre."
+      },
+      "joinCode": {
+        "title": "Code d'accès",
+        "description": "Les bénévoles saisissent ce code pour rejoindre. Changez-le s'il a été trop partagé.",
+        "regenerate": "Nouveau code d'accès"
+      },
+      "discoverable": {
+        "title": "Visible sur le réseau",
+        "description": "Les bénévoles du même réseau voient cette session dans leur liste. Si désactivé, ils se connectent en saisissant l'adresse de cet ordinateur."
+      },
+      "requireApproval": {
+        "title": "Les nouveaux appareils doivent être approuvés",
+        "description": "La première fois qu'un appareil rejoint, vous l'approuvez avant qu'il puisse voir ou modifier quoi que ce soit."
+      }
+    },
+    "editing": {
+      "label": "Modification",
+      "who": {
+        "label": "Qui peut modifier le programme",
+        "hostOnly": {
+          "title": "Moi seulement",
+          "description": "Les bénévoles suivent mais ne peuvent pas modifier le programme."
+        },
+        "collaborators": {
+          "title": "Les bénévoles aussi",
+          "description": "Les éditeurs et opérateurs peuvent ajouter, modifier et réordonner les éléments."
+        }
+      },
+      "live": {
+        "label": "Pendant le culte en direct",
+        "locked": {
+          "title": "Verrouiller le programme",
+          "description": "Les bénévoles peuvent seulement voir et suivre jusqu'à la fin du culte."
+        },
+        "hostApproves": {
+          "title": "J'approuve chaque modification",
+          "description": "Les modifications vous sont envoyées pour acceptation ou refus."
+        },
+        "free": {
+          "title": "Autoriser librement",
+          "description": "Les modifications s'appliquent immédiatement, comme avant le culte."
+        }
+      }
+    },
+    "goLive": {
+      "label": "Passer à l'écran",
+      "description": "Ce que les bénévoles ayant le rôle d'Opérateur peuvent afficher. Les co-hôtes peuvent toujours passer à l'écran ; les lecteurs et éditeurs jamais.",
+      "categories": {
+        "scripture": "Écritures",
+        "song": "Chants et paroles",
+        "slide": "Diapositives",
+        "lexicon": "Fiches d'étude de mots",
+        "media": "Images et vidéo",
+        "web": "Pages web",
+        "alert": "Alertes",
+        "clear": "Effacer ou noircir l'écran"
+      },
+      "rules": {
+        "allowed": "Autorisé",
+        "approval": "Approbation requise",
+        "blocked": "Non autorisé"
+      },
+      "timeout": {
+        "title": "Si je ne réponds pas à une demande",
+        "after": "Après",
+        "then": "Puis",
+        "seconds_one": "{{count}} seconde",
+        "seconds_other": "{{count}} secondes",
+        "deny": "la refuser",
+        "approve": "l'approuver"
+      },
+      "urgent": {
+        "title": "Envoi urgent",
+        "description": "Les appareils marqués comme urgents peuvent afficher le contenu « Approbation requise » sans attendre. Vous êtes prévenu et pouvez annuler. Le contenu « Non autorisé » reste bloqué."
+      }
+    },
+    "devices": {
+      "label": "Appareils",
+      "serviceHint": "« Retirer de ce culte » s'applique uniquement à {{name}}. L'appareil peut rejoindre les autres cultes.",
+      "noActiveService": "Ouvrez un culte dans le programme pour retirer un appareil de ce culte uniquement.",
+      "empty": "Aucun appareil pour l'instant. Ils apparaîtront ici après avoir rejoint cet ordinateur.",
+      "unnamed": "Appareil sans nom",
+      "blockedBadge": "Bloqué",
+      "removedBadge": "Retiré de ce culte",
+      "lastSeen": "Vu pour la dernière fois {{when}}",
+      "never": "jamais",
+      "role": "Rôle",
+      "urgent": "Envoi urgent",
+      "removeForService": "Retirer de ce culte",
+      "allowForService": "Autoriser pour ce culte",
+      "block": "Bloquer",
+      "unblock": "Débloquer",
+      "forget": "Oublier"
+    },
+    "roles": {
+      "viewer": "Lecteur",
+      "editor": "Éditeur",
+      "operator": "Opérateur",
+      "cohost": "Co-hôte"
+    }
   }
 }

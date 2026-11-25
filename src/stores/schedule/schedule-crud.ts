@@ -1,6 +1,7 @@
 import type { StateCreator } from "zustand"
 import type { ServiceSchedule } from "@/types/schedule"
 import { createDefaultSchedule } from "@/types/schedule"
+import * as collab from "@/lib/collab"
 import type { ScheduleState } from "./types"
 
 /**
@@ -19,6 +20,7 @@ export type ScheduleCrudSlice = Pick<
   | "renameSchedule"
   | "duplicateSchedule"
   | "setActiveSchedule"
+  | "setDeviceExcludedForService"
   | "getActiveSchedule"
 >
 
@@ -59,8 +61,11 @@ export const createScheduleCrudSlice: StateCreator<
   duplicateSchedule: (id) => {
     const original = get().schedules.find((sc) => sc.id === id)
     if (!original) return
+    // A copy is a different service, so per-service device exclusions don't
+    // carry over to it.
+    const { excludedDeviceIds: _excluded, ...rest } = original
     const dup: ServiceSchedule = {
-      ...original,
+      ...rest,
       id: crypto.randomUUID(),
       name: `${original.name} (Copy)`,
       items: original.items.map((item) => ({
@@ -79,6 +84,18 @@ export const createScheduleCrudSlice: StateCreator<
       activeItemIndex: null,
       activeSlideIndex: null,
       selectedItemId: null,
+    }),
+
+  setDeviceExcludedForService: (scheduleId, deviceId, excluded) =>
+    set((s) => {
+      let changed = false
+      const schedules = s.schedules.map((sc) => {
+        if (sc.id !== scheduleId) return sc
+        const next = collab.setExcludedForService(sc, deviceId, excluded)
+        if (next !== sc) changed = true
+        return next
+      })
+      return changed ? { schedules } : s
     }),
 
   getActiveSchedule: () => {

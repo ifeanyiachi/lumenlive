@@ -19,6 +19,7 @@ import { hydrateSongStore } from "@/stores/song-store"
 import { hydratePresentations } from "@/stores/presentation-store"
 import { hydrateThemes } from "@/stores/themes"
 import { hydrateSchedules } from "@/stores/schedule-store"
+import { hydrateCollab } from "@/stores/collab-store"
 import { hydrateAlertTemplates } from "@/stores/alert-store"
 import { hydrateCountdownTimers } from "@/stores/countdown-store"
 import { hydrateWebBookmarks } from "@/stores/web-store"
@@ -103,6 +104,7 @@ if (window.location.pathname === "/settings-variations") {
         hydratePresentations(),
         hydrateThemes(),
         hydrateSchedules(),
+        hydrateCollab(),
         hydrateAlertTemplates(),
         hydrateCountdownTimers(),
         hydrateWebBookmarks(),

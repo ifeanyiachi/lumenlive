@@ -39,6 +39,16 @@ export interface ScheduleState {
   renameSchedule: (id: string, name: string) => void
   duplicateSchedule: (id: string) => void
   setActiveSchedule: (id: string | null) => void
+  /**
+   * Collaboration: remove (or restore) a device for one service only. The
+   * device can't join while this schedule is active; other services are
+   * unaffected. Not touching `updatedAt`: it's access control, not content.
+   */
+  setDeviceExcludedForService: (
+    scheduleId: string,
+    deviceId: string,
+    excluded: boolean
+  ) => void
 
   /** Adds the item and returns true, or returns false if it was a duplicate. */
   addItem: (

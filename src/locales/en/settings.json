@@ -442,6 +442,10 @@
     "appearance": {
       "name": "Appearance",
       "title": "Appearance"
+    },
+    "collaboration": {
+      "name": "Collaboration",
+      "title": "Collaboration"
     }
   },
   "dialog": {
@@ -473,5 +477,119 @@
     "previewButton": "Sample button",
     "reset": "Reset appearance",
     "applyFailed": "Could not change interface size. Try again or restart LumenLive."
+  },
+  "collaboration": {
+    "intro": "Let volunteers on the same network join this machine and run the service together. This machine stays the host: it owns the screens and the schedule, and these rules decide what everyone else can do.",
+    "paidOnly": "Collaboration is included in every paid plan. You can set up the rules now; hosting and joining need a paid licence on each machine.",
+    "session": {
+      "label": "Session",
+      "host": {
+        "title": "Host this machine",
+        "comingSoon": "Hosting arrives in an upcoming update. Your rules below are saved and will apply as soon as it does."
+      },
+      "name": {
+        "title": "Session name",
+        "placeholder": "e.g. Main Hall – Sunday 9am",
+        "description": "Shown to volunteers when they look for a session to join."
+      },
+      "joinCode": {
+        "title": "Join code",
+        "description": "Volunteers type this code to join. Change it if it was shared too widely.",
+        "regenerate": "New join code"
+      },
+      "discoverable": {
+        "title": "Visible on the network",
+        "description": "Volunteers on the same network see this session in their list. When off, they connect by typing this machine's address."
+      },
+      "requireApproval": {
+        "title": "New devices need my approval",
+        "description": "The first time a device joins, you approve it before it can see or change anything."
+      }
+    },
+    "editing": {
+      "label": "Editing",
+      "who": {
+        "label": "Who can edit the schedule",
+        "hostOnly": {
+          "title": "Only me",
+          "description": "Volunteers follow along but can't change the schedule."
+        },
+        "collaborators": {
+          "title": "Volunteers too",
+          "description": "Editors and operators can add, change and reorder items."
+        }
+      },
+      "live": {
+        "label": "While the service is live",
+        "locked": {
+          "title": "Lock the schedule",
+          "description": "Volunteers can only view and follow until the service ends."
+        },
+        "hostApproves": {
+          "title": "I approve each change",
+          "description": "Changes are sent to you to accept or decline."
+        },
+        "free": {
+          "title": "Allow edits freely",
+          "description": "Changes apply straight away, as before the service."
+        }
+      }
+    },
+    "goLive": {
+      "label": "Going live",
+      "description": "What volunteers with the Operator role can put on screen. Co-hosts can always go live; viewers and editors never can.",
+      "categories": {
+        "scripture": "Scripture",
+        "song": "Songs and lyrics",
+        "slide": "Slides",
+        "lexicon": "Word study cards",
+        "media": "Images and video",
+        "web": "Web pages",
+        "alert": "Alerts",
+        "clear": "Clear or blank the screen"
+      },
+      "rules": {
+        "allowed": "Allowed",
+        "approval": "Needs approval",
+        "blocked": "Not allowed"
+      },
+      "timeout": {
+        "title": "If I don't answer a request",
+        "after": "After",
+        "then": "Then",
+        "seconds_one": "{{count}} second",
+        "seconds_other": "{{count}} seconds",
+        "deny": "decline it",
+        "approve": "approve it"
+      },
+      "urgent": {
+        "title": "Urgent push",
+        "description": "Devices you mark as urgent can put \"Needs approval\" content on screen without waiting. You're notified and can undo it. \"Not allowed\" content stays blocked."
+      }
+    },
+    "devices": {
+      "label": "Devices",
+      "serviceHint": "\"Remove for this service\" applies to {{name}} only. The device can join other services.",
+      "noActiveService": "Open a service in the schedule to remove a device for that service only.",
+      "empty": "No devices yet. Devices appear here after they join this machine.",
+      "unnamed": "Unnamed device",
+      "blockedBadge": "Blocked",
+      "removedBadge": "Removed for this service",
+      "lastSeen": "Last seen {{when}}",
+      "never": "never",
+      "role": "Role",
+      "urgent": "Urgent push",
+      "removeForService": "Remove for this service",
+      "allowForService": "Allow for this service",
+      "block": "Block",
+      "unblock": "Unblock",
+      "forget": "Forget"
+    },
+    "roles": {
+      "viewer": "Viewer",
+      "editor": "Editor",
+      "operator": "Operator",
+      "cohost": "Co-host"
+    }
   }
 }

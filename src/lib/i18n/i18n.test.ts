@@ -124,6 +124,7 @@ const translatedSettingsSections = [
   "audio",
   "backup",
   "bible",
+  "collaboration",
   "display",
   "help",
   "mediaLibrary",

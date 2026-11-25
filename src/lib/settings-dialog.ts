@@ -5,6 +5,7 @@ type SettingsSection =
   | "audio"
   | "bible"
   | "schedule"
+  | "collaboration"
   | "media"
   | "songs"
   | "remote"

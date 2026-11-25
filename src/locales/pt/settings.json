@@ -442,6 +442,10 @@
     "appearance": {
       "name": "Aparência",
       "title": "Aparência"
+    },
+    "collaboration": {
+      "name": "Colaboração",
+      "title": "Colaboração"
     }
   },
   "dialog": {
@@ -473,5 +477,119 @@
     "previewButton": "Botão de exemplo",
     "reset": "Restaurar aparência",
     "applyFailed": "Não foi possível alterar o tamanho da interface. Tente novamente ou reinicie o LumenLive."
+  },
+  "collaboration": {
+    "intro": "Permita que voluntários na mesma rede se conectem a este computador e conduzam o culto juntos. Este computador continua sendo o anfitrião: ele controla as telas e a programação, e estas regras decidem o que os outros podem fazer.",
+    "paidOnly": "A colaboração está incluída em todos os planos pagos. Você pode configurar as regras agora; hospedar e entrar exigem uma licença paga em cada computador.",
+    "session": {
+      "label": "Sessão",
+      "host": {
+        "title": "Hospedar neste computador",
+        "comingSoon": "A hospedagem chega em uma próxima atualização. Suas regras ficam salvas e serão aplicadas assim que estiver disponível."
+      },
+      "name": {
+        "title": "Nome da sessão",
+        "placeholder": "ex. Salão principal – Domingo 9h",
+        "description": "Mostrado aos voluntários quando procuram uma sessão para entrar."
+      },
+      "joinCode": {
+        "title": "Código de acesso",
+        "description": "Os voluntários digitam este código para entrar. Troque-o se foi compartilhado demais.",
+        "regenerate": "Novo código de acesso"
+      },
+      "discoverable": {
+        "title": "Visível na rede",
+        "description": "Voluntários na mesma rede veem esta sessão na lista. Quando desativado, eles se conectam digitando o endereço deste computador."
+      },
+      "requireApproval": {
+        "title": "Novos dispositivos precisam da minha aprovação",
+        "description": "Na primeira vez que um dispositivo entra, você o aprova antes que ele possa ver ou alterar algo."
+      }
+    },
+    "editing": {
+      "label": "Edição",
+      "who": {
+        "label": "Quem pode editar a programação",
+        "hostOnly": {
+          "title": "Só eu",
+          "description": "Os voluntários acompanham, mas não podem alterar a programação."
+        },
+        "collaborators": {
+          "title": "Voluntários também",
+          "description": "Editores e operadores podem adicionar, alterar e reordenar itens."
+        }
+      },
+      "live": {
+        "label": "Enquanto o culto está ao vivo",
+        "locked": {
+          "title": "Bloquear a programação",
+          "description": "Os voluntários só podem ver e acompanhar até o fim do culto."
+        },
+        "hostApproves": {
+          "title": "Eu aprovo cada alteração",
+          "description": "As alterações são enviadas para você aceitar ou recusar."
+        },
+        "free": {
+          "title": "Permitir edições livremente",
+          "description": "As alterações são aplicadas na hora, como antes do culto."
+        }
+      }
+    },
+    "goLive": {
+      "label": "Colocar ao vivo",
+      "description": "O que voluntários com a função de Operador podem colocar na tela. Coanfitriões sempre podem colocar ao vivo; leitores e editores nunca.",
+      "categories": {
+        "scripture": "Escrituras",
+        "song": "Músicas e letras",
+        "slide": "Slides",
+        "lexicon": "Cartões de estudo de palavras",
+        "media": "Imagens e vídeo",
+        "web": "Páginas web",
+        "alert": "Alertas",
+        "clear": "Limpar ou apagar a tela"
+      },
+      "rules": {
+        "allowed": "Permitido",
+        "approval": "Precisa de aprovação",
+        "blocked": "Não permitido"
+      },
+      "timeout": {
+        "title": "Se eu não responder a um pedido",
+        "after": "Depois de",
+        "then": "Então",
+        "seconds_one": "{{count}} segundo",
+        "seconds_other": "{{count}} segundos",
+        "deny": "recusar",
+        "approve": "aprovar"
+      },
+      "urgent": {
+        "title": "Envio urgente",
+        "description": "Dispositivos marcados como urgentes podem colocar na tela conteúdo que \"Precisa de aprovação\" sem esperar. Você é avisado e pode desfazer. Conteúdo \"Não permitido\" continua bloqueado."
+      }
+    },
+    "devices": {
+      "label": "Dispositivos",
+      "serviceHint": "\"Remover deste culto\" vale apenas para {{name}}. O dispositivo pode entrar em outros cultos.",
+      "noActiveService": "Abra um culto na programação para remover um dispositivo apenas desse culto.",
+      "empty": "Nenhum dispositivo ainda. Eles aparecem aqui depois de se conectarem a este computador.",
+      "unnamed": "Dispositivo sem nome",
+      "blockedBadge": "Bloqueado",
+      "removedBadge": "Removido deste culto",
+      "lastSeen": "Visto pela última vez {{when}}",
+      "never": "nunca",
+      "role": "Função",
+      "urgent": "Envio urgente",
+      "removeForService": "Remover deste culto",
+      "allowForService": "Permitir neste culto",
+      "block": "Bloquear",
+      "unblock": "Desbloquear",
+      "forget": "Esquecer"
+    },
+    "roles": {
+      "viewer": "Leitor",
+      "editor": "Editor",
+      "operator": "Operador",
+      "cohost": "Coanfitrião"
+    }
   }
 }

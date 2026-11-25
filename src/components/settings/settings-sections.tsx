@@ -12,6 +12,7 @@ import {
   ArchiveIcon,
   LanguagesIcon,
   MessageSquarePlusIcon,
+  UsersIcon,
 } from "lucide-react"
 
 import type { SettingsSection } from "@/lib/settings-dialog"
@@ -21,6 +22,7 @@ import { AudioSection } from "./sections/audio-section"
 import { AppearanceSection } from "./sections/appearance-section"
 import { BibleSection } from "./sections/bible-section"
 import { ScheduleSection } from "./sections/schedule-section"
+import { CollaborationSection } from "./sections/collaboration-section"
 import { MediaLibrarySection } from "./sections/media-library-section"
 import { SongsSection } from "./sections/songs-section"
 import { BackupSection } from "./sections/backup-section"
@@ -77,6 +79,13 @@ export function getSettingsSections(t: TFunction): SettingsSectionDef[] {
       title: t("sections.schedule.title"),
       icon: <ListOrderedIcon strokeWidth={2} />,
       Component: ScheduleSection,
+    },
+    {
+      id: "collaboration",
+      name: t("sections.collaboration.name"),
+      title: t("sections.collaboration.title"),
+      icon: <UsersIcon strokeWidth={2} />,
+      Component: CollaborationSection,
     },
     {
       id: "media",

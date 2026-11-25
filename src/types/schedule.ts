@@ -208,6 +208,12 @@ export interface ServiceSchedule {
   createdAt: number
   updatedAt: number
   items: ScheduleItem[]
+  /**
+   * Collaboration: device ids (licence machine ids) the host removed for this
+   * service only. They can't join while this schedule is active but may rejoin
+   * on any other service. Absent means nobody is excluded.
+   */
+  excludedDeviceIds?: string[]
 }
 
 /**
