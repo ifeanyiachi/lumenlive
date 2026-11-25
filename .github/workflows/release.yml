@@ -6,7 +6,8 @@
 # runtime assets (data/, models/, embeddings/, sdk/, src-tauri/libs/).
 # Cloud builds fetch the pinned runtime-assets release using GITHUB_TOKEN.
 # Required secrets: TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD,
-# and CLOUDFLARE_API_TOKEN (R2 object write) / CLOUDFLARE_ACCOUNT_ID for R2.
+# and R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY (an R2 API token limited to the
+# lumenlive-downloads bucket, Object Read & Write) / CLOUDFLARE_ACCOUNT_ID.
 # GitHub Actions must be allowed to create releases (contents: write below).
 # Installed desktops from before the R2 move only read
 # releases/latest/download/latest.json, so the GitHub release (with latest.json)
@@ -230,36 +231,38 @@ jobs:
             fi
           fi
 
-      # wrangler is a Node CLI; self-hosted runners aren't guaranteed to have it.
-      - name: Set up Node (for wrangler)
-        if: ${{ github.ref_type == 'tag' || inputs.publish }}
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
       # Order matters: versioned files first, then verify the public URL serves
       # the installer, then the moving manifests. A manifest therefore never
       # points at a missing installer, and a failure here stops the job before
-      # GitHub's latest.json (read by every older desktop) is touched. Note that
-      # `wrangler r2 object put` caps objects at 300 MiB.
+      # GitHub's latest.json (read by every older desktop) is touched. Uploads use
+      # R2's S3 API (curl --aws-sigv4, curl 7.75+), so a bucket-limited R2 token
+      # is enough and single objects can be up to 5 GiB.
       - name: Upload to R2
         if: ${{ github.ref_type == 'tag' || inputs.publish }}
         shell: bash
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: "false"
         run: |
           set -euo pipefail
-          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-            echo "::error::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets are not set."
+          if [ -z "${R2_ACCESS_KEY_ID:-}" ] || [ -z "${R2_SECRET_ACCESS_KEY:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::error::R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY / CLOUDFLARE_ACCOUNT_ID secrets are not set."
             exit 1
           fi
+          if ! curl --help all | grep -q -- "--aws-sigv4"; then
+            echo "::error::This runner's curl lacks --aws-sigv4 (needs curl 7.75+)."
+            exit 1
+          fi
+          endpoint="https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com/${R2_BUCKET}"
           # r2put <key> <file> <content-type> <cache-control>
           r2put() {
             echo "Uploading $2 -> $R2_BUCKET/$1"
-            npx --yes wrangler@4 r2 object put "$R2_BUCKET/$1" --file "$2" \
-              --content-type "$3" --cache-control "$4" --remote
+            curl -fsS --retry 3 --retry-all-errors \
+              --aws-sigv4 "aws:amz:auto:s3" \
+              --user "${R2_ACCESS_KEY_ID}:${R2_SECRET_ACCESS_KEY}" \
+              -H "Content-Type: $3" -H "Cache-Control: $4" \
+              --upload-file "$2" "$endpoint/$1" -o /dev/null
           }
           immutable="public, max-age=31536000, immutable"
           dir="desktop/${APP_VERSION}"
