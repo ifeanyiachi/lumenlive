@@ -1,14 +1,16 @@
 import type { StateCreator } from "zustand"
-import type { ScheduleItem } from "@/types/schedule"
+import * as ops from "@/lib/collab/ops"
 import { scheduleItemKey } from "@/types/schedule"
 import { shouldDedupe } from "./internals"
+import { applyScheduleOp } from "./ops"
 import type { ScheduleState } from "./types"
 
 /**
  * Item-level CRUD within a schedule: add / insert / remove / clear / update /
  * reorder, plus selection, flash-highlight, and duplicate detection. Owns
- * `selectedItemId` and `highlightedId`. Every mutation bumps the owning
- * schedule's `updatedAt` and re-indexes `order`, matching the original store.
+ * `selectedItemId` and `highlightedId`. Content changes are id-anchored
+ * {@link applyScheduleOp} ops; the index-based arguments these actions take
+ * are converted to anchors here, with the same `splice` semantics as before.
  */
 export type ItemsSlice = Pick<
   ScheduleState,
@@ -44,17 +46,14 @@ export const createItemsSlice: StateCreator<
         return false
       }
     }
-    set((s) => ({
-      schedules: s.schedules.map((sc) =>
-        sc.id === scheduleId
-          ? {
-              ...sc,
-              updatedAt: Date.now(),
-              items: [...sc.items, { ...item, order: sc.items.length }],
-            }
-          : sc
-      ),
-    }))
+    set((s) =>
+      applyScheduleOp(s, {
+        type: "appendItem",
+        scheduleId,
+        item,
+        at: Date.now(),
+      })
+    )
     return true
   },
 
@@ -66,34 +65,27 @@ export const createItemsSlice: StateCreator<
         return false
       }
     }
-    set((s) => ({
-      schedules: s.schedules.map((sc) => {
-        if (sc.id !== scheduleId) return sc
-        const items = [...sc.items]
-        items.splice(index, 0, item)
-        return {
-          ...sc,
-          updatedAt: Date.now(),
-          items: items.map((i, idx) => ({ ...i, order: idx })),
-        }
-      }),
-    }))
+    set((s) => {
+      const items = s.schedules.find((sc) => sc.id === scheduleId)?.items ?? []
+      return applyScheduleOp(s, {
+        type: "insertItem",
+        scheduleId,
+        item,
+        beforeItemId: ops.insertAnchor(items, index),
+        at: Date.now(),
+      })
+    })
     return true
   },
 
   removeItem: (scheduleId, itemId) =>
     set((s) => ({
-      schedules: s.schedules.map((sc) =>
-        sc.id === scheduleId
-          ? {
-              ...sc,
-              updatedAt: Date.now(),
-              items: sc.items
-                .filter((i) => i.id !== itemId)
-                .map((i, idx) => ({ ...i, order: idx })),
-            }
-          : sc
-      ),
+      ...applyScheduleOp(s, {
+        type: "removeItems",
+        scheduleId,
+        itemIds: [itemId],
+        at: Date.now(),
+      }),
       selectedItemId: s.selectedItemId === itemId ? null : s.selectedItemId,
     })),
 
@@ -103,14 +95,22 @@ export const createItemsSlice: StateCreator<
       if (!sc) return {}
       const activeId =
         s.activeItemIndex !== null ? sc.items[s.activeItemIndex]?.id : null
-      const kept = shouldRemove ? sc.items.filter((i) => !shouldRemove(i)) : []
-      const items = kept.map((i, idx) => ({ ...i, order: idx }))
+      // The predicate is resolved to ids here, so the op itself stays plain
+      // data that can travel to a collaboration host.
+      const itemIds = sc.items
+        .filter((i) => (shouldRemove ? shouldRemove(i) : true))
+        .map((i) => i.id)
+      const next = applyScheduleOp(s, {
+        type: "removeItems",
+        scheduleId,
+        itemIds,
+        at: Date.now(),
+      })
+      const items = next.schedules.find((x) => x.id === scheduleId)?.items ?? []
       const activeIdx =
         activeId != null ? items.findIndex((i) => i.id === activeId) : -1
       return {
-        schedules: s.schedules.map((x) =>
-          x.id === scheduleId ? { ...x, updatedAt: Date.now(), items } : x
-        ),
+        ...next,
         activeItemIndex: activeIdx >= 0 ? activeIdx : null,
         selectedItemId: items.some((i) => i.id === s.selectedItemId)
           ? s.selectedItemId
@@ -119,34 +119,30 @@ export const createItemsSlice: StateCreator<
     }),
 
   updateItem: (scheduleId, itemId, updates) =>
-    set((s) => ({
-      schedules: s.schedules.map((sc) =>
-        sc.id === scheduleId
-          ? {
-              ...sc,
-              updatedAt: Date.now(),
-              items: sc.items.map((i) =>
-                i.id === itemId ? ({ ...i, ...updates } as ScheduleItem) : i
-              ),
-            }
-          : sc
-      ),
-    })),
+    set((s) =>
+      applyScheduleOp(s, {
+        type: "updateItem",
+        scheduleId,
+        itemId,
+        patch: updates,
+        at: Date.now(),
+      })
+    ),
 
   reorderItem: (scheduleId, fromIndex, toIndex) =>
-    set((s) => ({
-      schedules: s.schedules.map((sc) => {
-        if (sc.id !== scheduleId) return sc
-        const items = [...sc.items]
-        const [moved] = items.splice(fromIndex, 1)
-        items.splice(toIndex, 0, moved)
-        return {
-          ...sc,
-          updatedAt: Date.now(),
-          items: items.map((i, idx) => ({ ...i, order: idx })),
-        }
-      }),
-    })),
+    set((s) => {
+      const items = s.schedules.find((sc) => sc.id === scheduleId)?.items
+      // An index that names no item used to splice `undefined` into the list;
+      // the anchored move makes that a no-op instead.
+      const move = items ? ops.moveAnchor(items, fromIndex, toIndex) : null
+      if (!move) return {}
+      return applyScheduleOp(s, {
+        type: "moveItem",
+        scheduleId,
+        ...move,
+        at: Date.now(),
+      })
+    }),
 
   setSelectedItem: (selectedItemId) => set({ selectedItemId }),
 
