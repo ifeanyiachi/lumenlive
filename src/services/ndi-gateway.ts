@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { emitTo } from "@tauri-apps/api/event"
 import { outputWindowLabel } from "@/lib/broadcast-routing"
 import { BROADCAST_EVENTS } from "@/services/broadcast-content-gateway"
+import { checkOutputGate } from "@/services/output-gate"
 import type {
   NdiConfigEventPayload,
   NdiSessionInfo,
@@ -19,6 +20,8 @@ export function startNdi(
   outputId: string,
   request: NdiStartRequest
 ): Promise<NdiSessionInfo> {
+  const blocked = checkOutputGate("ndi", "normal")
+  if (blocked) return blocked
   return invoke<NdiSessionInfo>("start_ndi", { outputId, request })
 }
 

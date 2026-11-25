@@ -484,8 +484,7 @@
     "session": {
       "label": "Session",
       "host": {
-        "title": "Héberger sur cet ordinateur",
-        "comingSoon": "L'hébergement arrive dans une prochaine mise à jour. Vos règles sont enregistrées et s'appliqueront dès sa sortie."
+        "title": "Héberger sur cet ordinateur"
       },
       "name": {
         "title": "Nom de la session",
@@ -583,13 +582,110 @@
       "allowForService": "Autoriser pour ce culte",
       "block": "Bloquer",
       "unblock": "Débloquer",
-      "forget": "Oublier"
+      "forget": "Oublier",
+      "connected": "Connecté"
     },
     "roles": {
       "viewer": "Lecteur",
       "editor": "Éditeur",
       "operator": "Opérateur",
       "cohost": "Co-hôte"
+    },
+    "thisMachine": "Cet ordinateur",
+    "hosting": {
+      "description": "Permettez aux bénévoles de ce réseau de rejoindre le culte de cet ordinateur.",
+      "active_one": "Hébergement sur le port {{port}} · {{count}} bénévole connecté",
+      "active_other": "Hébergement sur le port {{port}} · {{count}} bénévoles connectés",
+      "leaveFirst": "Quittez la session que vous avez rejointe avant d'héberger.",
+      "connectCode": "Code de connexion",
+      "copy": "Copier le code de connexion",
+      "copied": "Code de connexion copié",
+      "connectCodeHint": "Pour les bénévoles qui ne voient pas cette session dans leur liste. Il pointe vers {{ip}} ({{interface}}).",
+      "otherAddresses_one": "{{count}} autre adresse",
+      "otherAddresses_other": "{{count}} autres adresses",
+      "virtual": "probablement une carte virtuelle",
+      "noAddress": "Cet ordinateur n'a aucune adresse réseau joignable par les bénévoles. Vérifiez qu'il est connecté au réseau.",
+      "fingerprint": "Empreinte de sécurité : {{fingerprint}}",
+      "discoveryFailed": "Cette session n'a pas pu être annoncée sur le réseau. Les bénévoles peuvent toujours rejoindre avec le code de connexion.",
+      "wantsToJoin": "{{name}} veut rejoindre",
+      "approve": "Approuver",
+      "decline": "Refuser",
+      "peerStatus": {
+        "awaiting": "Vérification…",
+        "pending": "En attente d'approbation",
+        "accepted": "Connecté"
+      }
+    },
+    "join": {
+      "title": "Rejoindre une session",
+      "description": "Suivez le culte d'un autre ordinateur LumenLive. Pendant la session, l'hôte gère les sorties principale et NDI.",
+      "found": "Sessions sur ce réseau",
+      "searching": "Recherche de sessions… Si aucune n'apparaît, demandez le code de connexion à l'hôte.",
+      "unnamedSession": "Session sans nom",
+      "orConnectCode": "Ou saisissez un code de connexion",
+      "join": "Rejoindre",
+      "leave": "Quitter",
+      "dismiss": "Fermer",
+      "theHost": "l'hôte",
+      "joined": "Connecté à {{name}} en tant que {{role}}",
+      "following": "Vous suivez {{name}}",
+      "status": {
+        "connecting": "Connexion…",
+        "pending": "En attente de l'approbation de l'hôte…"
+      }
+    },
+    "network": {
+      "title": "Vérifier ce réseau",
+      "description": "Voyez si les bénévoles peuvent joindre cet ordinateur et, sinon, pourquoi.",
+      "run": "Vérifier",
+      "running": "Vérification…",
+      "failed": "La vérification du réseau n'a pas pu s'exécuter.",
+      "noAddress": "Aucune adresse réseau utilisable. Connectez cet ordinateur au réseau de l'église.",
+      "addresses": "Joignable sur : {{list}}",
+      "publicProfile": "Windows considère « {{name}} » comme un réseau public, ce qui empêche les bénévoles de se connecter. Passez-le en Privé dans Paramètres Windows → Réseau.",
+      "privateProfile": "Profil réseau Windows : Privé (les bénévoles peuvent se connecter).",
+      "hostingAnnounced": "Hébergement sur le port {{port}}, visible sur le réseau.",
+      "hostingHidden": "Hébergement sur le port {{port}}, non annoncé (les bénévoles ont besoin du code de connexion).",
+      "isolationTip": "Si les bénévoles ne peuvent toujours pas se connecter, le Wi-Fi isole peut-être les appareils (fréquent sur les réseaux invités). Utilisez le réseau du personnel ou un point d'accès depuis cet ordinateur."
+    },
+    "end": {
+      "refused": {
+        "protocol": "Cet ordinateur et l'hôte utilisent des versions différentes de LumenLive. Mettez les deux à jour.",
+        "wrong-code": "Le code d'accès est incorrect. Vérifiez-le avec l'hôte.",
+        "rate-limited": "Trop de codes incorrects. Attendez cinq minutes puis réessayez.",
+        "no-licence": "L'hôte n'a pas pu vérifier la licence de cet ordinateur. Reconnectez-vous puis réessayez.",
+        "no-collaboration-feature": "La formule de cet ordinateur n'inclut pas la collaboration.",
+        "different-team": "La licence de cet ordinateur appartient à une autre équipe que celle de l'hôte.",
+        "blocked": "L'hôte a bloqué cet appareil.",
+        "excluded-for-service": "L'hôte a retiré cet appareil de ce culte.",
+        "declined": "L'hôte a refusé la demande.",
+        "full": "La session est complète."
+      },
+      "kicked": {
+        "blocked": "L'hôte a bloqué cet appareil et mis fin à votre session.",
+        "excluded-for-service": "L'hôte a retiré cet appareil de ce culte.",
+        "host-stopped": "L'hôte a arrêté la session.",
+        "other": "L'hôte a mis fin à votre session."
+      },
+      "disconnected": {
+        "unreachable": "Impossible de joindre l'hôte. Vérifiez que les deux ordinateurs sont sur le même réseau et que l'hôte héberge toujours. Les Wi-Fi invités isolent souvent les appareils.",
+        "certificate-mismatch": "Le certificat de sécurité de l'hôte ne correspond pas. Vérifiez le code de connexion ou demandez-en un nouveau à l'hôte.",
+        "handshake": "Impossible d'établir une connexion sécurisée avec l'hôte.",
+        "closed": "L'hôte a fermé la connexion.",
+        "timed-out": "Contact perdu avec l'hôte.",
+        "left": "Vous avez quitté la session."
+      }
+    },
+    "cohost": {
+      "title": "Contrôles de co-hôte",
+      "description": "Vous êtes co-hôte : approuvez et gérez les appareils pour {{name}}. Seul l'hôte peut modifier les autres co-hôtes.",
+      "descriptionNoService": "Vous êtes co-hôte : approuvez et gérez les appareils. Seul l'hôte peut modifier les autres co-hôtes.",
+      "offline": "Non connecté"
+    },
+    "service": {
+      "button": "Collaborateurs de ce culte",
+      "title": "Collaborateurs de ce culte",
+      "description": "Désactivez un appareil pour l'écarter pendant ce culte. Il peut toujours rejoindre les autres cultes."
     }
   }
 }

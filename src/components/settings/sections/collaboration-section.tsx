@@ -14,9 +14,12 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import * as collab from "@/lib/collab"
-import * as entitlements from "@/lib/entitlements"
 import { cn } from "@/lib/utils"
 import { useCollabStore } from "@/stores/collab-store"
+import {
+  canUseCollaboration,
+  useCollabSessionStore,
+} from "@/stores/collab-session-store"
 import { useEntitlementsStore } from "@/stores/entitlements-store"
 import { useScheduleStore } from "@/stores/schedule-store"
 import type {
@@ -27,14 +30,17 @@ import type {
   LiveEditingMode,
 } from "@/types/collab"
 
+import { HostingCard } from "@/components/collab/hosting-card"
+import { JoinCard } from "@/components/collab/join-card"
+import { NetworkCheck } from "@/components/collab/network-check"
+
 import { ToggleCard } from "../ui/toggle-card"
 
 /**
- * Settings → Collaboration: the host's policy for volunteers joining this
- * machine over the local network. Phase 1 edits and persists the policy; the
- * "Host this machine" switch and the device list come alive once the
- * networking layer lands. Each group is its own leaf so a change to one
- * control doesn't re-render the rest.
+ * Settings → Collaboration: host or join a session from this machine, and the
+ * host's policy for volunteers who join it over the local network. Each
+ * group is its own leaf so a change to one control doesn't re-render the
+ * rest.
  */
 
 const ROLES: readonly CollabRole[] = ["viewer", "editor", "operator", "cohost"]
@@ -112,18 +118,6 @@ function SessionGroup() {
   return (
     <div className="flex flex-col gap-3">
       <GroupLabel>{t("collaboration.session.label")}</GroupLabel>
-
-      <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-foreground">
-            {t("collaboration.session.host.title")}
-          </span>
-          <p className="text-[0.625rem] leading-relaxed text-muted-foreground">
-            {t("collaboration.session.host.comingSoon")}
-          </p>
-        </div>
-        <Switch checked={false} disabled />
-      </div>
 
       <div className="flex flex-col gap-1.5 rounded-lg border p-3">
         <label
@@ -410,6 +404,12 @@ const DeviceRow = memo(function DeviceRow({
   const { t, i18n } = useTranslation("settings")
   const device = useCollabStore((s) => collab.findDevice(s.policy, deviceId))
   const urgentPushEnabled = useCollabStore((s) => s.policy.urgentPushEnabled)
+  const connected = useCollabSessionStore(
+    (s) =>
+      s.host?.peers.some(
+        (p) => p.deviceId === deviceId && p.status === "accepted"
+      ) ?? false
+  )
   const excluded = useScheduleStore((s) =>
     collab.isExcludedForService(
       s.schedules.find((sc) => sc.id === activeScheduleId),
@@ -446,13 +446,15 @@ const DeviceRow = memo(function DeviceRow({
           <span className="truncate text-[0.625rem] text-muted-foreground">
             {[
               device.userName,
-              t("collaboration.devices.lastSeen", {
-                when: formatLastSeen(
-                  device.lastSeenAt,
-                  i18n.language,
-                  t("collaboration.devices.never")
-                ),
-              }),
+              connected
+                ? t("collaboration.devices.connected")
+                : t("collaboration.devices.lastSeen", {
+                    when: formatLastSeen(
+                      device.lastSeenAt,
+                      i18n.language,
+                      t("collaboration.devices.never")
+                    ),
+                  }),
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -571,11 +573,45 @@ function DevicesGroup() {
   )
 }
 
+/**
+ * Host or join from this machine. Shown first: it's what people come here
+ * for on a Sunday; the policy groups below are set up ahead of time.
+ */
+function ThisMachineGroup({ entitled }: { entitled: boolean }) {
+  const { t } = useTranslation("settings")
+  const error = useCollabSessionStore((s) => s.error)
+
+  return (
+    <div className="flex flex-col gap-3">
+      <GroupLabel>{t("collaboration.thisMachine")}</GroupLabel>
+      {error && (
+        <div className="flex items-start justify-between gap-3 rounded-md border border-destructive/40 p-2">
+          <p className="text-[0.625rem] leading-relaxed text-foreground">
+            {error}
+          </p>
+          <Button
+            variant="ghost"
+            size="xs"
+            onClick={() => useCollabSessionStore.getState().clearError()}
+          >
+            {t("collaboration.join.dismiss")}
+          </Button>
+        </div>
+      )}
+      <HostingCard entitled={entitled} />
+      <JoinCard entitled={entitled} />
+      <NetworkCheck />
+    </div>
+  )
+}
+
 export function CollaborationSection() {
   const { t } = useTranslation("settings")
-  const entitled = useEntitlementsStore((s) =>
-    entitlements.can(s.entitlement, "collaboration")
-  )
+  // Subscribed so the section updates when the licence changes; the rule
+  // itself (incl. the dev-build fallback) lives in canUseCollaboration.
+  useEntitlementsStore((s) => s.entitlement)
+  useEntitlementsStore((s) => s.licenseToken)
+  const entitled = canUseCollaboration()
 
   return (
     <div className="flex flex-col gap-6">
@@ -587,6 +623,7 @@ export function CollaborationSection() {
           {t("collaboration.paidOnly")}
         </div>
       )}
+      <ThisMachineGroup entitled={entitled} />
       <SessionGroup />
       <EditingGroup />
       <GoLiveGroup />

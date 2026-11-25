@@ -7,6 +7,7 @@ import {
 } from "@tauri-apps/api/window"
 import { outputWindowLabel } from "@/lib/broadcast-routing"
 import { BROADCAST_EVENTS } from "@/services/broadcast-content-gateway"
+import { checkOutputGate } from "@/services/output-gate"
 
 /**
  * Gateway for the broadcast output *windows*: their lifecycle, discovery, and
@@ -28,6 +29,11 @@ export function openBroadcastWindow(
   monitorIndex: number,
   mode?: "stage"
 ): Promise<unknown> {
+  const blocked = checkOutputGate(
+    "display",
+    mode === "stage" ? "stage" : "normal"
+  )
+  if (blocked) return blocked
   return invoke("open_broadcast_window", { outputId, monitorIndex, mode })
 }
 
@@ -36,6 +42,11 @@ export function ensureBroadcastWindow(
   outputId: string,
   mode?: "stage"
 ): Promise<unknown> {
+  const blocked = checkOutputGate(
+    "display",
+    mode === "stage" ? "stage" : "normal"
+  )
+  if (blocked) return blocked
   return invoke("ensure_broadcast_window", { outputId, mode })
 }
 

@@ -101,6 +101,9 @@ pub fn run() {
         .manage(Mutex::new(commands::stt::TranscriptRecorder::default()))
         .manage(Mutex::new(commands::remote::OscRuntime::new()))
         .manage(Mutex::new(commands::remote::HttpRuntime::new()))
+        // LAN collaboration relay (host / joined session / discovery). A tokio
+        // mutex: starting a host awaits the port bind. See commands/collab.rs.
+        .manage(commands::collab::CollabState::default())
         // Wake lock: keeps the display + system awake while any broadcast output
         // (external display window or NDI) is live. Self-managing (its own
         // worker thread), so it needs no Mutex. See keep_awake.rs.
@@ -153,6 +156,23 @@ pub fn run() {
             commands::remote::stop_http,
             commands::remote::get_http_status,
             commands::remote::update_remote_status,
+            commands::collab::collab_host_start,
+            commands::collab::collab_host_stop,
+            commands::collab::collab_host_resolve,
+            commands::collab::collab_host_publish_snapshot,
+            commands::collab::collab_host_publish_live,
+            commands::collab::collab_host_send_admin,
+            commands::collab::collab_host_kick,
+            commands::collab::collab_host_set_role,
+            commands::collab::collab_host_update,
+            commands::collab::collab_host_peers,
+            commands::collab::collab_regenerate_identity,
+            commands::collab::collab_discover_start,
+            commands::collab::collab_discover_stop,
+            commands::collab::collab_join,
+            commands::collab::collab_send_admin,
+            commands::collab::collab_leave,
+            commands::collab::collab_network_check,
             commands::media::import_media_files,
             commands::media::copy_media_to_library,
             commands::media::save_media_bytes,

@@ -61,6 +61,17 @@ export function recordDeviceSeen(
   }))
 }
 
+/** Update only when a device was last connected (e.g. as it disconnects). */
+export function markDeviceSeen(
+  policy: CollabPolicy,
+  deviceId: string,
+  now: number
+): CollabPolicy {
+  return updateDevice(policy, deviceId, (d) =>
+    d.lastSeenAt === now ? d : { ...d, lastSeenAt: now }
+  )
+}
+
 export function setDeviceRole(
   policy: CollabPolicy,
   deviceId: string,

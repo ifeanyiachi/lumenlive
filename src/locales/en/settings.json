@@ -484,8 +484,7 @@
     "session": {
       "label": "Session",
       "host": {
-        "title": "Host this machine",
-        "comingSoon": "Hosting arrives in an upcoming update. Your rules below are saved and will apply as soon as it does."
+        "title": "Host this machine"
       },
       "name": {
         "title": "Session name",
@@ -583,13 +582,110 @@
       "allowForService": "Allow for this service",
       "block": "Block",
       "unblock": "Unblock",
-      "forget": "Forget"
+      "forget": "Forget",
+      "connected": "Connected now"
     },
     "roles": {
       "viewer": "Viewer",
       "editor": "Editor",
       "operator": "Operator",
       "cohost": "Co-host"
+    },
+    "thisMachine": "This machine",
+    "hosting": {
+      "description": "Let volunteers on this network join this machine's service.",
+      "active_one": "Hosting on port {{port}} · {{count}} volunteer connected",
+      "active_other": "Hosting on port {{port}} · {{count}} volunteers connected",
+      "leaveFirst": "Leave the session you joined before hosting.",
+      "connectCode": "Connect code",
+      "copy": "Copy connect code",
+      "copied": "Connect code copied",
+      "connectCodeHint": "For volunteers who can't see this session in their list. It points to {{ip}} ({{interface}}).",
+      "otherAddresses_one": "{{count}} other address",
+      "otherAddresses_other": "{{count}} other addresses",
+      "virtual": "probably a virtual adapter",
+      "noAddress": "This machine has no network address volunteers can reach. Check that it's connected to the network.",
+      "fingerprint": "Security fingerprint: {{fingerprint}}",
+      "discoveryFailed": "This session couldn't be announced on the network. Volunteers can still join with the connect code.",
+      "wantsToJoin": "{{name}} wants to join",
+      "approve": "Approve",
+      "decline": "Decline",
+      "peerStatus": {
+        "awaiting": "Checking…",
+        "pending": "Waiting for approval",
+        "accepted": "Connected"
+      }
+    },
+    "join": {
+      "title": "Join a session",
+      "description": "Follow another LumenLive machine's service. While joined, the host drives the main and NDI outputs.",
+      "found": "Sessions on this network",
+      "searching": "Looking for sessions… If none appear, ask the host for the connect code.",
+      "unnamedSession": "Unnamed session",
+      "orConnectCode": "Or enter a connect code",
+      "join": "Join",
+      "leave": "Leave",
+      "dismiss": "Dismiss",
+      "theHost": "the host",
+      "joined": "Joined {{name}} as {{role}}",
+      "following": "Following {{name}}",
+      "status": {
+        "connecting": "Connecting…",
+        "pending": "Waiting for the host to approve this device…"
+      }
+    },
+    "network": {
+      "title": "Check this network",
+      "description": "See whether volunteers can reach this machine, and why not if they can't.",
+      "run": "Check",
+      "running": "Checking…",
+      "failed": "The network check couldn't run.",
+      "noAddress": "No usable network address. Connect this machine to the church network.",
+      "addresses": "Reachable on: {{list}}",
+      "publicProfile": "Windows treats \"{{name}}\" as a Public network, which blocks volunteers from connecting. Change it to Private in Windows Settings → Network.",
+      "privateProfile": "Windows network profile: Private (volunteers can connect).",
+      "hostingAnnounced": "Hosting on port {{port}} and visible on the network.",
+      "hostingHidden": "Hosting on port {{port}}, not announced (volunteers need the connect code).",
+      "isolationTip": "If volunteers still can't connect, the Wi-Fi may keep devices apart (common on Guest networks). Use the staff network, or a hotspot from this machine."
+    },
+    "end": {
+      "refused": {
+        "protocol": "This machine and the host run different versions of LumenLive. Update both to the latest version.",
+        "wrong-code": "The join code was wrong. Check it with the host.",
+        "rate-limited": "Too many wrong join codes. Wait five minutes and try again.",
+        "no-licence": "The host couldn't verify this machine's licence. Sign in again, then retry.",
+        "no-collaboration-feature": "This machine's plan doesn't include collaboration.",
+        "different-team": "This machine's licence belongs to a different team than the host's.",
+        "blocked": "The host has blocked this device.",
+        "excluded-for-service": "The host has removed this device from this service.",
+        "declined": "The host declined the request to join.",
+        "full": "The session is full."
+      },
+      "kicked": {
+        "blocked": "The host blocked this device and ended your session.",
+        "excluded-for-service": "The host removed this device from this service.",
+        "host-stopped": "The host stopped the session.",
+        "other": "The host ended your session."
+      },
+      "disconnected": {
+        "unreachable": "Couldn't reach the host. Check that both machines are on the same network and the host is still hosting. Guest Wi-Fi often keeps devices apart.",
+        "certificate-mismatch": "The host's security certificate didn't match. Check the connect code, or ask the host for a new one.",
+        "handshake": "Couldn't set up a secure connection with the host.",
+        "closed": "The host closed the connection.",
+        "timed-out": "Lost contact with the host.",
+        "left": "You left the session."
+      }
+    },
+    "cohost": {
+      "title": "Co-host controls",
+      "description": "You're a co-host: approve devices and manage them for {{name}}. Other co-hosts can only be changed by the host.",
+      "descriptionNoService": "You're a co-host: approve devices and manage them. Other co-hosts can only be changed by the host.",
+      "offline": "Not connected"
+    },
+    "service": {
+      "button": "Collaborators for this service",
+      "title": "Collaborators for this service",
+      "description": "Turn a device off to keep it out while this service is live. It can still join other services."
     }
   }
 }

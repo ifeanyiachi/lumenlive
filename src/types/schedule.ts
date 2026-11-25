@@ -214,6 +214,20 @@ export interface ServiceSchedule {
    * on any other service. Absent means nobody is excluded.
    */
   excludedDeviceIds?: string[]
+  /**
+   * Collaboration: set on a schedule that came from a host's session.
+   * `following` while joined (read-only, kept in sync with the host);
+   * `copied` after leaving (a normal local copy, no longer synced).
+   */
+  collab?: ScheduleCollabOrigin
+}
+
+export interface ScheduleCollabOrigin {
+  hostId: string
+  hostName: string
+  state: "following" | "copied"
+  /** Unix ms when the schedule stopped following. */
+  copiedAt?: number
 }
 
 /**

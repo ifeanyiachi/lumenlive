@@ -9,6 +9,7 @@ members = [
     "crates/api",
     "crates/lyrics",
     "crates/licensing",
+    "crates/collab",
 ]
 resolver = "2"
 
@@ -87,6 +88,8 @@ lumenlive-detection = { path = "crates/detection", features = ["onnx", "vector-s
 lumenlive-api = { path = "crates/api" }
 lumenlive-lyrics = { path = "crates/lyrics" }
 lumenlive-licensing = { path = "crates/licensing" }
+lumenlive-collab = { path = "crates/collab" }
+uuid = { version = "1", features = ["v4"] }
 # Stable per-machine id for node-locked licenses (registry MachineGuid on
 # Windows, /etc/machine-id on Linux, IOPlatformUUID on macOS).
 machine-uid = "0.5"

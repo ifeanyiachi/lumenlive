@@ -42,6 +42,13 @@ interface CollabState {
   setDeviceUrgentPush: (deviceId: string, urgentPush: boolean) => void
   setDeviceBlocked: (deviceId: string, blocked: boolean) => void
   forgetDevice: (deviceId: string) => void
+  /** Record when a device was last connected (as it leaves). */
+  markDeviceSeen: (deviceId: string, now: number) => void
+  /** Add or refresh a device the host just accepted. */
+  recordDeviceSeen: (
+    seen: { deviceId: string; name: string; userName: string | null },
+    now: number
+  ) => void
 }
 
 export const useCollabStore = create<CollabState>((set) => {
@@ -88,6 +95,10 @@ export const useCollabStore = create<CollabState>((set) => {
     setDeviceBlocked: (deviceId, blocked) =>
       edit((p) => collab.setDeviceBlocked(p, deviceId, blocked)),
     forgetDevice: (deviceId) => edit((p) => collab.forgetDevice(p, deviceId)),
+    markDeviceSeen: (deviceId, now) =>
+      edit((p) => collab.markDeviceSeen(p, deviceId, now)),
+    recordDeviceSeen: (seen, now) =>
+      edit((p) => collab.recordDeviceSeen(p, seen, now)),
   }
 })
 

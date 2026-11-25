@@ -484,8 +484,7 @@
     "session": {
       "label": "Sesión",
       "host": {
-        "title": "Alojar en este equipo",
-        "comingSoon": "El alojamiento llegará en una próxima actualización. Tus reglas se guardan y se aplicarán en cuanto esté disponible."
+        "title": "Alojar en este equipo"
       },
       "name": {
         "title": "Nombre de la sesión",
@@ -583,13 +582,110 @@
       "allowForService": "Permitir en este servicio",
       "block": "Bloquear",
       "unblock": "Desbloquear",
-      "forget": "Olvidar"
+      "forget": "Olvidar",
+      "connected": "Conectado ahora"
     },
     "roles": {
       "viewer": "Lector",
       "editor": "Editor",
       "operator": "Operador",
       "cohost": "Coanfitrión"
+    },
+    "thisMachine": "Este equipo",
+    "hosting": {
+      "description": "Permite que los voluntarios de esta red se unan al servicio de este equipo.",
+      "active_one": "Alojando en el puerto {{port}} · {{count}} voluntario conectado",
+      "active_other": "Alojando en el puerto {{port}} · {{count}} voluntarios conectados",
+      "leaveFirst": "Sal de la sesión a la que te uniste antes de alojar.",
+      "connectCode": "Código de conexión",
+      "copy": "Copiar código de conexión",
+      "copied": "Código de conexión copiado",
+      "connectCodeHint": "Para voluntarios que no ven esta sesión en su lista. Apunta a {{ip}} ({{interface}}).",
+      "otherAddresses_one": "{{count}} dirección más",
+      "otherAddresses_other": "{{count}} direcciones más",
+      "virtual": "probablemente un adaptador virtual",
+      "noAddress": "Este equipo no tiene una dirección de red que los voluntarios puedan alcanzar. Comprueba que esté conectado a la red.",
+      "fingerprint": "Huella de seguridad: {{fingerprint}}",
+      "discoveryFailed": "No se pudo anunciar esta sesión en la red. Los voluntarios aún pueden unirse con el código de conexión.",
+      "wantsToJoin": "{{name}} quiere unirse",
+      "approve": "Aprobar",
+      "decline": "Rechazar",
+      "peerStatus": {
+        "awaiting": "Comprobando…",
+        "pending": "Esperando aprobación",
+        "accepted": "Conectado"
+      }
+    },
+    "join": {
+      "title": "Unirse a una sesión",
+      "description": "Sigue el servicio de otro equipo con LumenLive. Mientras estés unido, el anfitrión controla las salidas principal y NDI.",
+      "found": "Sesiones en esta red",
+      "searching": "Buscando sesiones… Si no aparece ninguna, pide al anfitrión el código de conexión.",
+      "unnamedSession": "Sesión sin nombre",
+      "orConnectCode": "O introduce un código de conexión",
+      "join": "Unirse",
+      "leave": "Salir",
+      "dismiss": "Cerrar",
+      "theHost": "el anfitrión",
+      "joined": "Unido a {{name}} como {{role}}",
+      "following": "Siguiendo a {{name}}",
+      "status": {
+        "connecting": "Conectando…",
+        "pending": "Esperando a que el anfitrión apruebe este dispositivo…"
+      }
+    },
+    "network": {
+      "title": "Comprobar esta red",
+      "description": "Comprueba si los voluntarios pueden alcanzar este equipo y, si no, por qué.",
+      "run": "Comprobar",
+      "running": "Comprobando…",
+      "failed": "No se pudo ejecutar la comprobación de red.",
+      "noAddress": "No hay ninguna dirección de red utilizable. Conecta este equipo a la red de la iglesia.",
+      "addresses": "Accesible en: {{list}}",
+      "publicProfile": "Windows trata \"{{name}}\" como una red pública, lo que impide que los voluntarios se conecten. Cámbiala a Privada en Configuración de Windows → Red.",
+      "privateProfile": "Perfil de red de Windows: Privada (los voluntarios pueden conectarse).",
+      "hostingAnnounced": "Alojando en el puerto {{port}} y visible en la red.",
+      "hostingHidden": "Alojando en el puerto {{port}}, sin anunciar (los voluntarios necesitan el código de conexión).",
+      "isolationTip": "Si los voluntarios aún no pueden conectarse, puede que la Wi-Fi mantenga separados los dispositivos (habitual en redes de invitados). Usa la red del personal o un punto de acceso desde este equipo."
+    },
+    "end": {
+      "refused": {
+        "protocol": "Este equipo y el anfitrión usan versiones distintas de LumenLive. Actualiza ambos a la última versión.",
+        "wrong-code": "El código de acceso era incorrecto. Compruébalo con el anfitrión.",
+        "rate-limited": "Demasiados códigos incorrectos. Espera cinco minutos e inténtalo de nuevo.",
+        "no-licence": "El anfitrión no pudo verificar la licencia de este equipo. Vuelve a iniciar sesión e inténtalo de nuevo.",
+        "no-collaboration-feature": "El plan de este equipo no incluye colaboración.",
+        "different-team": "La licencia de este equipo pertenece a un equipo distinto al del anfitrión.",
+        "blocked": "El anfitrión ha bloqueado este dispositivo.",
+        "excluded-for-service": "El anfitrión ha quitado este dispositivo de este servicio.",
+        "declined": "El anfitrión rechazó la solicitud para unirse.",
+        "full": "La sesión está llena."
+      },
+      "kicked": {
+        "blocked": "El anfitrión bloqueó este dispositivo y terminó tu sesión.",
+        "excluded-for-service": "El anfitrión quitó este dispositivo de este servicio.",
+        "host-stopped": "El anfitrión detuvo la sesión.",
+        "other": "El anfitrión terminó tu sesión."
+      },
+      "disconnected": {
+        "unreachable": "No se pudo alcanzar al anfitrión. Comprueba que ambos equipos estén en la misma red y que el anfitrión siga alojando. Las redes Wi-Fi de invitados suelen mantener separados los dispositivos.",
+        "certificate-mismatch": "El certificado de seguridad del anfitrión no coincide. Comprueba el código de conexión o pide uno nuevo al anfitrión.",
+        "handshake": "No se pudo establecer una conexión segura con el anfitrión.",
+        "closed": "El anfitrión cerró la conexión.",
+        "timed-out": "Se perdió el contacto con el anfitrión.",
+        "left": "Saliste de la sesión."
+      }
+    },
+    "cohost": {
+      "title": "Controles de coanfitrión",
+      "description": "Eres coanfitrión: aprueba dispositivos y gestiónalos para {{name}}. Solo el anfitrión puede cambiar a otros coanfitriones.",
+      "descriptionNoService": "Eres coanfitrión: aprueba dispositivos y gestiónalos. Solo el anfitrión puede cambiar a otros coanfitriones.",
+      "offline": "No conectado"
+    },
+    "service": {
+      "button": "Colaboradores de este servicio",
+      "title": "Colaboradores de este servicio",
+      "description": "Desactiva un dispositivo para dejarlo fuera mientras este servicio esté en vivo. Aún puede unirse a otros servicios."
     }
   }
 }

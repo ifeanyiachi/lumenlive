@@ -18,6 +18,7 @@ import { UpdateNotificationDialog } from "@/components/store/update-notification
 import { ForceUpdateScreen } from "@/components/store/force-update-screen"
 import { useUpdateStore } from "@/stores/update-store"
 import { Toaster } from "sonner"
+import { CollabNotifications } from "@/components/collab/collab-notifications"
 
 export function App() {
   useInterfaceAppearance()
@@ -65,6 +66,9 @@ function ActiveApp() {
       </ErrorBoundary>
       <ErrorBoundary label="update notification" fallback={() => null}>
         <UpdateNotificationDialog />
+      </ErrorBoundary>
+      <ErrorBoundary label="collaboration" fallback={() => null}>
+        <CollabNotifications />
       </ErrorBoundary>
       <DragGhost />
       <Toaster position="bottom-right" />

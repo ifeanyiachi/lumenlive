@@ -38,6 +38,7 @@ import {
 } from "@/lib/lexicon-slide"
 import { ScheduleSongsTab } from "@/components/schedule/schedule-songs-tab"
 import { ScheduleAllTab } from "@/components/schedule/tabs/schedule-all-tab"
+import { ServiceCollaboratorsButton } from "@/components/collab/service-collaborators"
 import { AIVersesTab } from "@/components/schedule/tabs/ai-verses-tab"
 import { ScheduleParseError } from "@/lib/schedule-io"
 import {
@@ -167,6 +168,7 @@ export function SchedulePanel() {
           </Button>
           {activeScheduleId && (
             <>
+              <ServiceCollaboratorsButton scheduleId={activeScheduleId} />
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -257,10 +259,8 @@ export function SchedulePanel() {
             onEditScripture={(item) => {
               // Editing scripture text is a Starter capability (verse_editing).
               if (
-                requireFeature(
-                  "verse_editing",
-                  "Verse editing",
-                  () => setEditingScripture(item)
+                requireFeature("verse_editing", "Verse editing", () =>
+                  setEditingScripture(item)
                 )
               )
                 setEditingScripture(item)

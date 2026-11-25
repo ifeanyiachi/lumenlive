@@ -3,6 +3,7 @@ pub mod bible;
 pub mod bible_import;
 pub mod broadcast;
 pub mod bundle;
+pub mod collab;
 pub mod detection;
 pub mod licensing;
 pub mod media;
