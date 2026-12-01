@@ -145,6 +145,13 @@ jobs:
       - name: Normalize and verify bundled Bible names
         run: bun run data/ensure-revelation-name.ts --fix
 
+      # ort-sys copies the ONNX Runtime DLLs into target/release, examples/ and
+      # deps/ and panics if any is missing. Cargo no longer creates examples/
+      # up front, so a fresh cloud target (no cache) fails without this.
+      - name: Prepare Rust target directories
+        shell: bash
+        run: mkdir -p src-tauri/target/release/examples src-tauri/target/release/deps
+
       # Build the frontend (beforeBuildCommand: bun run build) and bundle the
       # signed NSIS installer. createUpdaterArtifacts=true + the TAURI_SIGNING_*
       # env vars make the bundler emit `<installer>.sig` next to the .exe — the
