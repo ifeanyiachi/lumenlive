@@ -6,9 +6,9 @@ import type { ServiceSchedule } from "@/types/schedule"
  * The session schedule is added alongside the collaborator's schedules (never
  * replacing them), under an id derived from the host and the host's schedule
  * id, so it can't collide with a local schedule and rejoining updates the same
- * entry instead of adding a duplicate. While joined it is `following`
- * (read-only, replaced by every snapshot); on leaving it becomes a `copied`
- * local schedule that is no longer synced.
+ * entry instead of adding a duplicate. While joined it is `following` (owned
+ * by the host: replaced by every snapshot, local edits go to the host); on
+ * leaving it becomes a `copied` local schedule that is no longer synced.
  */
 
 export interface SessionHost {
@@ -42,6 +42,25 @@ export function detachSessionSchedules(
     }
   })
   return changed ? next : schedules
+}
+
+/**
+ * Schedules from outside a session (a restored backup) as they may enter the
+ * list: one that was following when it was saved arrives as a copy, and none
+ * may replace a schedule that is following a host right now (the host owns
+ * it; the next snapshot would silently undo the restore anyway).
+ */
+export function restorableSchedules(
+  existing: readonly ServiceSchedule[],
+  incoming: ServiceSchedule[],
+  now: number
+): ServiceSchedule[] {
+  const following = new Set(
+    existing.filter((sc) => isFollowing(sc)).map((sc) => sc.id)
+  )
+  return detachSessionSchedules(incoming, null, now).filter(
+    (sc) => !following.has(sc.id)
+  )
 }
 
 /**

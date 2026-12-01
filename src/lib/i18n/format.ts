@@ -64,6 +64,16 @@ export function formatTime(value: number | Date, locale?: Locale): string {
 }
 
 /**
+ * Format an hour-and-minute clock time with no seconds ("11:42 AM" / "11:42"),
+ * for wall-clock targets such as when a countdown ends.
+ */
+export function formatShortTime(value: number | Date, locale?: Locale): string {
+  return new Intl.DateTimeFormat(currentLocale(locale), {
+    timeStyle: "short",
+  }).format(value)
+}
+
+/**
  * CCLI exports use an unambiguous ISO calendar date, independent of display
  * locale, so that reports import consistently across reporting systems.
  */

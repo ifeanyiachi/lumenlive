@@ -53,6 +53,7 @@ export function useMediaPlayback(rt: OutputRuntime): MediaPlayback {
         duration: Number.isFinite(el.duration) ? el.duration : 0,
         playing: !el.paused && !el.ended,
         ended: el.ended,
+        sentAt: now,
       })
     }
 

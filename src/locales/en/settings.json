@@ -628,10 +628,11 @@
       "dismiss": "Dismiss",
       "theHost": "the host",
       "joined": "Joined {{name}} as {{role}}",
-      "following": "Following {{name}}",
+      "following": "Connected to {{name}}",
       "status": {
         "connecting": "Connecting…",
-        "pending": "Waiting for the host to approve this device…"
+        "pending": "Waiting for the host to approve this device…",
+        "reconnecting": "Lost the host. Reconnecting…"
       }
     },
     "network": {
@@ -646,7 +647,12 @@
       "privateProfile": "Windows network profile: Private (volunteers can connect).",
       "hostingAnnounced": "Hosting on port {{port}} and visible on the network.",
       "hostingHidden": "Hosting on port {{port}}, not announced (volunteers need the connect code).",
-      "isolationTip": "If volunteers still can't connect, the Wi-Fi may keep devices apart (common on Guest networks). Use the staff network, or a hotspot from this machine."
+      "isolationTip": "If volunteers still can't connect, the Wi-Fi may keep devices apart (common on Guest networks). Use the staff network, or a hotspot from this machine.",
+      "registry": {
+        "off": "Team lookup is off. Sign in and choose your team so teammates can find this machine even on networks that hide it.",
+        "registered": "Team lookup is on: teammates signed in to your team can find this machine.",
+        "unavailable": "Team lookup isn't available right now. Volunteers can still find this machine on the network or with the connect code."
+      }
     },
     "end": {
       "refused": {
@@ -686,6 +692,141 @@
       "button": "Collaborators for this service",
       "title": "Collaborators for this service",
       "description": "Turn a device off to keep it out while this service is live. It can still join other services."
+    },
+    "presence": {
+      "editing": "{{name}} is editing this item",
+      "viewing": "{{name}} is looking at this item",
+      "hostViewing": "{{name}} (host) is looking at this item"
+    },
+    "lock": {
+      "heldBy": "{{name}} is editing this item. You can look, but not change it.",
+      "takeOver": "Take over"
+    },
+    "edits": {
+      "request": "{{name}} wants to {{change}}",
+      "anItem": "an item",
+      "someone": "Someone",
+      "change": {
+        "appendItem": "add “{{label}}”",
+        "insertItem": "add “{{label}}”",
+        "removeItems_one": "remove “{{label}}”",
+        "removeItems_other": "remove {{count}} items",
+        "updateItem": "change “{{label}}”",
+        "moveItem": "move “{{label}}”",
+        "renameSchedule": "rename the service to “{{label}}”",
+        "other": "change the schedule"
+      },
+      "rejected": {
+        "not-allowed": "The host isn't allowing changes right now.",
+        "not-shared": "The host is no longer sharing this schedule.",
+        "invalid": "That change no longer fits the schedule."
+      },
+      "undone": "Your change was undone. {{reason}}",
+      "requested": "Sent to the host for approval.",
+      "approved": "The host approved your change.",
+      "declined": {
+        "declined": "The host declined your change.",
+        "timed-out": "The host didn't answer in time, so your change wasn't made."
+      }
+    },
+    "live": {
+      "summary": "{{category}}: {{label}}",
+      "visibility": {
+        "blackout": "Blank the screen",
+        "clear": "Clear the screen",
+        "restore": "Show the screen again"
+      },
+      "request": "{{name}} wants to put on screen: {{what}}",
+      "urgentPushed": "{{name}} pushed to the screen (urgent): {{what}}",
+      "undo": "Undo",
+      "undoPush": "Undo {{name}}'s push",
+      "hosting_one": "Hosting · {{count}} volunteer",
+      "hosting_other": "Hosting · {{count}} volunteers",
+      "notice": {
+        "applied": "Sent to the screen.",
+        "appliedUrgent": "Pushed to the screen (urgent). The host can undo it.",
+        "requested": "Waiting for the host to approve…",
+        "approved": "The host put it on screen.",
+        "denied": {
+          "not-allowed": "You can't put that on screen in this session.",
+          "unavailable": "That can't go on screen: it isn't in the shared schedule anymore.",
+          "declined": "The host declined.",
+          "timed-out": "The host didn't answer in time.",
+          "superseded": "Replaced by your newer request.",
+          "syncing": "That media file is still copying to the host; try again when it's done."
+        },
+        "blocked": {
+          "not-on-schedule": "Add it to the shared schedule first, then send it to the screen.",
+          "host-owns-output": "Only the host turns the output on and off."
+        }
+      }
+    },
+    "activity": {
+      "label": "Activity",
+      "description": "What volunteers put on screen during this session.",
+      "empty": "Nothing yet.",
+      "line": "{{name}}: {{what}}",
+      "by": "by {{name}}",
+      "outcome": {
+        "applied": "on screen",
+        "urgent": "pushed (urgent)",
+        "approved": "approved",
+        "declined": "declined",
+        "timed-out": "timed out",
+        "superseded": "replaced",
+        "refused": "not allowed",
+        "undone": "undone"
+      }
+    },
+    "media": {
+      "hint": "This media file is being copied between the machines in the session.",
+      "syncing": "Syncing {{percent}}%",
+      "state": {
+        "waiting": "Waiting…",
+        "failed": "Sync failed",
+        "too-large": "Too large",
+        "unavailable": "Not available"
+      },
+      "blockedSyncing": "“{{name}}” is still copying to this machine ({{percent}}%). It can go live when it's done.",
+      "blockedMissing": "“{{name}}” isn't on this machine, so it can't go live.",
+      "limit": {
+        "title": "Largest media file volunteers can send",
+        "description": "Media a volunteer adds is copied to this machine before it can go live. Bigger files stay on their machine.",
+        "none": "No limit",
+        "mb": "{{count}} MB",
+        "gb": "{{count}} GB"
+      }
+    },
+    "files": {
+      "button": "Host's shared files",
+      "title": "Shared files: {{name}}",
+      "folder": "host folder",
+      "description": "Files the host shares with this session. Add one to the schedule — it plays from the host's copy — or send a file to the host.",
+      "search": "Search files",
+      "send": "Send a file",
+      "empty": "No media files in the host's shared folder.",
+      "loading": "Waiting for the host's file list…",
+      "add": "Add",
+      "added": "Added",
+      "offer": "{{name}} wants to send “{{file}}” ({{size}}) to your shared folder",
+      "accept": "Accept",
+      "sent": "“{{file}}” is waiting for the host to accept it.",
+      "done": "“{{file}}” is now in the host's shared folder.",
+      "declined": {
+        "declined": "The host didn't accept “{{file}}”.",
+        "not-allowed": "You can't send files to the host in this session.",
+        "too-large": "“{{file}}” is larger than the host accepts.",
+        "failed": "“{{file}}” couldn't be sent.",
+        "disconnected": "“{{file}}” wasn't sent: the connection dropped."
+      },
+      "hostTitle": "Shared folder",
+      "hostDescription": "Volunteers can browse this folder, add its files to the schedule, and send files to it (you approve each one). Nothing outside it is shared.",
+      "default": "media library",
+      "count_one": "{{count}} media file",
+      "count_other": "{{count}} media files",
+      "change": "Choose folder…",
+      "useLibrary": "Use the media library",
+      "open": "Open folder"
     }
   }
 }

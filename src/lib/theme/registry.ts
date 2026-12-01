@@ -1,4 +1,4 @@
-import type { Theme } from "@/types/theme"
+import type { Theme, ThemeType } from "@/types/theme"
 import { BUILTIN_THEMES } from "./builtins"
 
 /**
@@ -21,4 +21,25 @@ export function findThemeById(
   id: string
 ): Theme | undefined {
   return buildThemeRegistry(customThemes).find((t) => t.id === id)
+}
+
+/**
+ * The themes of one type for a picker, with the app-wide default for that type
+ * first (the Theme Manager's order), plus the id to pre-select: the default when
+ * it exists in the list, else the first theme. `defaultId` is `undefined` only
+ * when there are no themes of that type.
+ */
+export function themesForPicker(
+  themes: readonly Theme[],
+  type: ThemeType,
+  preferredId: string | null
+): { themes: Theme[]; defaultId: string | undefined } {
+  const ofType = themes
+    .filter((t) => t.type === type)
+    .sort((a, b) => (a.id === preferredId ? -1 : b.id === preferredId ? 1 : 0))
+  const hasPreferred = ofType.some((t) => t.id === preferredId)
+  return {
+    themes: ofType,
+    defaultId: hasPreferred ? (preferredId ?? undefined) : ofType[0]?.id,
+  }
 }

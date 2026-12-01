@@ -39,6 +39,20 @@
     "slidesNoMatch": "No slides match your search.",
     "versePlaceholder": "Search verse text...",
     "quickNavPlaceholder": "Type: J → John 3:16",
+    "picker": {
+      "book": "Book",
+      "chapter": "Chapter",
+      "verse": "Verse",
+      "searchBook": "Search books…",
+      "searchChapter": "Search chapters…",
+      "searchVerse": "Search verses…",
+      "noResults": "No matches"
+    },
+    "mode": {
+      "label": "Book search style",
+      "dropdowns": "Pick",
+      "dropdownsHint": "Pick book, chapter & verse from dropdowns"
+    },
     "addToQueue": "Add to queue",
     "alreadyInQueue": "Already in queue",
     "addToSchedule": "Add to schedule",
@@ -60,7 +74,12 @@
     "alreadyInQueueScroll": "Already in queue — scroll to it",
     "hebrewInterlinear": "Hebrew interlinear",
     "greekInterlinear": "Greek interlinear",
-    "mediaFilters": { "all": "All", "image": "Images", "video": "Videos", "audio": "Audio" },
+    "mediaFilters": {
+      "all": "All",
+      "image": "Images",
+      "video": "Videos",
+      "audio": "Audio"
+    },
     "alreadyInScheduleScroll": "Already in schedule — scroll to it",
     "addedToSchedule": "Added {{item}} to schedule",
     "versesSelected": "{{count}} verses selected",
@@ -70,17 +89,95 @@
     "addAsSeparate": "Add as separate items",
     "clearSelection": "Clear selection",
     "editVerseFormatting": "Edit verse formatting",
-    "tabs": { "verse": "Verse", "media": "Media", "slide": "Slide", "song": "Song" },
+    "tabs": {
+      "verse": "Verse",
+      "media": "Media",
+      "slide": "Slide",
+      "song": "Song"
+    },
     "bookSearch": "Book search",
     "contextSearch": "Context search",
     "loadTranslationsFailed": "Couldn't load translations",
     "loadBooksFailed": "Couldn't load Bible books",
     "loadChapterFailed": "Couldn't load chapter"
   },
-  "detections": { "title": "Detections", "all": "All", "direct": "Direct", "semantic": "Semantic", "filterLabel": "Filter detections by source", "filterBy": "Show {{source}} detections", "present": "Present", "preview": "Preview", "queue": "Queue", "clearAll": "Clear all", "pending_one": "{{count}} new verse detected — click to update", "pending_other": "{{count}} new verses detected — click to update", "empty": "Verse detections will appear here during transcription", "emptyFiltered": "No {{source}} detections yet" },
-  "webPreview": { "frameTitle": "Web preview", "loading": "Loading player…", "youtube": "YouTube preview", "cueForLive": "Cue {{time}} for Go Live", "cueLiveEdge": "Cue the live edge for Go Live", "live": "Live", "cueLive": "Cue Live", "pause": "Pause preview", "play": "Play preview", "previous": "Previous marker / 10 seconds back", "next": "Next marker / 10 seconds forward" },
-  "lexicon": { "hebrew": "Hebrew", "greek": "Greek", "noInterlinear": "No {{language}} interlinear data. Run", "importIt": "to import it.", "previewing": "Previewing {{word}}", "addedToSchedule": "Added {{word}} to schedule", "noStrongsNumber": "No Strong's number for this word.", "loading": "Loading…", "noDefinition": "No definition found for {{number}}.", "definition": "Definition", "kjvUsage": "KJV Usage", "wordOrigin": "Word Origin", "formatBeforePresenting": "Format the Lexical Summary before presenting", "edit": "Edit", "addToSchedule": "Add this Lexical Summary to the schedule" },
-  "liveWeb": { "outputTitle": "Live web output", "loadingPlayer": "Loading player…", "youtube": "YouTube", "web": "Web", "pause": "Pause", "play": "Play" },
-  "liveMedia": { "loadFailed": "Couldn't load this media", "jumpTo": "Jump to {{time}}", "loop": "Loop", "setIn": "Set in point — Go Live starts here" },
-  "transcript": { "title": "Live transcript", "empty": "Click \"Start transcribing\" to begin", "stopTitle": "Stop transcribing (T)", "stop": "Stop transcribing", "startingTitle": "Starting transcription", "starting": "Starting...", "startTitle": "Start transcribing (T)", "start": "Start transcribing", "connection": { "connected": "Transcription connected", "connecting": "Connecting to transcription", "disconnected": "Transcription disconnected", "error": "Transcription connection error" } }
+  "detections": {
+    "title": "Detections",
+    "all": "All",
+    "direct": "Direct",
+    "semantic": "Semantic",
+    "filterLabel": "Filter detections by source",
+    "filterBy": "Show {{source}} detections",
+    "present": "Present",
+    "preview": "Preview",
+    "queue": "Queue",
+    "clearAll": "Clear all",
+    "pending_one": "{{count}} new verse detected — click to update",
+    "pending_other": "{{count}} new verses detected — click to update",
+    "empty": "Verse detections will appear here during transcription",
+    "emptyFiltered": "No {{source}} detections yet"
+  },
+  "webPreview": {
+    "frameTitle": "Web preview",
+    "loading": "Loading player…",
+    "youtube": "YouTube preview",
+    "cueForLive": "Cue {{time}} for Go Live",
+    "cueLiveEdge": "Cue the live edge for Go Live",
+    "live": "Live",
+    "cueLive": "Cue Live",
+    "pause": "Pause preview",
+    "play": "Play preview",
+    "previous": "Previous marker / 10 seconds back",
+    "next": "Next marker / 10 seconds forward"
+  },
+  "lexicon": {
+    "hebrew": "Hebrew",
+    "greek": "Greek",
+    "noInterlinear": "No {{language}} interlinear data. Run",
+    "importIt": "to import it.",
+    "previewing": "Previewing {{word}}",
+    "addedToSchedule": "Added {{word}} to schedule",
+    "noStrongsNumber": "No Strong's number for this word.",
+    "loading": "Loading…",
+    "noDefinition": "No definition found for {{number}}.",
+    "definition": "Definition",
+    "kjvUsage": "KJV Usage",
+    "wordOrigin": "Word Origin",
+    "formatBeforePresenting": "Format the Lexical Summary before presenting",
+    "edit": "Edit",
+    "addToSchedule": "Add this Lexical Summary to the schedule"
+  },
+  "liveWeb": {
+    "outputTitle": "Live web output",
+    "loadingPlayer": "Loading player…",
+    "youtube": "YouTube",
+    "web": "Web",
+    "pause": "Pause",
+    "play": "Play"
+  },
+  "liveMedia": {
+    "loadFailed": "Couldn't load this media",
+    "jumpTo": "Jump to {{time}}",
+    "loop": "Loop",
+    "setIn": "Set in point — Go Live starts here",
+    "play": "Play",
+    "pause": "Pause",
+    "sync": "Sync Program preview and Live display to the output's position"
+  },
+  "transcript": {
+    "title": "Live transcript",
+    "empty": "Click \"Start transcribing\" to begin",
+    "stopTitle": "Stop transcribing (T)",
+    "stop": "Stop transcribing",
+    "startingTitle": "Starting transcription",
+    "starting": "Starting...",
+    "startTitle": "Start transcribing (T)",
+    "start": "Start transcribing",
+    "connection": {
+      "connected": "Transcription connected",
+      "connecting": "Connecting to transcription",
+      "disconnected": "Transcription disconnected",
+      "error": "Transcription connection error"
+    }
+  }
 }

@@ -2,14 +2,7 @@ import { describe, it, expect } from "vitest"
 import type { ThemeType } from "@/types/theme"
 import { BUILTIN_THEMES, BUILTIN_THEME_BY_TYPE } from "./index"
 
-const ALL_TYPES: ThemeType[] = [
-  "scripture",
-  "song",
-  "countdown",
-  "sermon",
-  "overlay",
-  "announcement",
-]
+const ALL_TYPES: ThemeType[] = ["scripture", "song", "countdown", "overlay"]
 
 describe("BUILTIN_THEMES", () => {
   it("covers every type at least once, with unique ids", () => {

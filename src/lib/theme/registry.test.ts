@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import type { Theme } from "@/types/theme"
 import { BUILTIN_THEMES } from "./builtins"
-import { buildThemeRegistry, findThemeById } from "./registry"
+import { buildThemeRegistry, findThemeById, themesForPicker } from "./registry"
 
 const custom: Theme = {
   id: "custom-1",
@@ -34,5 +34,28 @@ describe("findThemeById", () => {
     expect(findThemeById([custom], "builtin-song")?.type).toBe("song")
     expect(findThemeById([custom], "custom-1")).toBe(custom)
     expect(findThemeById([custom], "nope")).toBeUndefined()
+  })
+})
+
+describe("themesForPicker", () => {
+  const overlay = (id: string): Theme => ({ ...custom, id, type: "overlay" })
+  const pool = [custom, overlay("o1"), overlay("o2"), overlay("o3")]
+
+  it("keeps only the requested type, default first, others in order", () => {
+    const { themes, defaultId } = themesForPicker(pool, "overlay", "o2")
+    expect(themes.map((t) => t.id)).toEqual(["o2", "o1", "o3"])
+    expect(defaultId).toBe("o2")
+  })
+
+  it("falls back to the first theme when the default is missing or null", () => {
+    expect(themesForPicker(pool, "overlay", "gone").defaultId).toBe("o1")
+    expect(themesForPicker(pool, "overlay", null).defaultId).toBe("o1")
+  })
+
+  it("has no default when there are no themes of the type", () => {
+    expect(themesForPicker(pool, "countdown", null)).toEqual({
+      themes: [],
+      defaultId: undefined,
+    })
   })
 })

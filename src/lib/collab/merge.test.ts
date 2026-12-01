@@ -6,6 +6,7 @@ import {
   detachSessionSchedules,
   isFollowing,
   mergeSessionSchedule,
+  restorableSchedules,
   sessionScheduleId,
 } from "./merge"
 
@@ -135,5 +136,31 @@ describe("detachSessionSchedules", () => {
   it("returns the same array when nothing is following", () => {
     const list = [schedule("mine")]
     expect(detachSessionSchedules(list, null, 1)).toBe(list)
+  })
+})
+
+describe("restorableSchedules", () => {
+  const following = (id: string) =>
+    schedule(id, {
+      collab: { hostId: "h1", hostName: "Main Hall", state: "following" },
+    })
+
+  it("never replaces a schedule that is following a host right now", () => {
+    const existing = [following("live"), schedule("mine")]
+    const incoming = [schedule("live"), schedule("mine"), schedule("new")]
+    expect(
+      restorableSchedules(existing, incoming, 5).map((sc) => sc.id)
+    ).toEqual(["mine", "new"])
+  })
+
+  it("brings back a schedule saved while following as a copy", () => {
+    const [restored] = restorableSchedules([], [following("old")], 7)
+    expect(restored!.collab).toEqual({
+      hostId: "h1",
+      hostName: "Main Hall",
+      state: "copied",
+      copiedAt: 7,
+    })
+    expect(isFollowing(restored)).toBe(false)
   })
 })

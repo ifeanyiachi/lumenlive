@@ -40,6 +40,7 @@ export type RenderReason =
   | "countdown"
   | "themeAnim"
   | "baseVideo"
+  | "overlayVideo"
 
 export interface ReasonConfig {
   /** Whether frames driven by this reason push an NDI frame. Default true. */

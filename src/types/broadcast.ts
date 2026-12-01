@@ -433,6 +433,11 @@ export interface MediaTransportState {
   duration: number
   /** Whether the live output is currently playing. */
   playing: boolean
+  /**
+   * Wall-clock ms (`Date.now()`) the position was sampled, so monitors can
+   * project it past the echo's transit delay (see `lib/live-output/playback-sync`).
+   */
+  sentAt?: number
 }
 
 /** Live playback position echoed from the controllable YouTube overlay. */
@@ -447,6 +452,8 @@ export interface WebTransportState {
   isLive: boolean
   /** Seconds corresponding to the live edge (0 when not live). */
   liveEdge: number
+  /** Wall-clock ms (`Date.now()`) the position was sampled. */
+  sentAt?: number
 }
 
 export interface LiveWeb {

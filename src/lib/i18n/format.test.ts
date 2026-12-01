@@ -6,6 +6,7 @@ import {
   formatDateTime,
   formatDuration,
   formatNumber,
+  formatShortTime,
   formatTime,
 } from "./format"
 
@@ -34,5 +35,11 @@ describe("localized formatting", () => {
     expect(formatDateTime(value, "fr")).toBeTruthy()
     expect(formatTime(value, "es")).toBeTruthy()
     expect(formatCcliDate(value)).toBe("2026-09-16")
+  })
+
+  it("formats short clock times without seconds", () => {
+    const value = new Date(2026, 8, 16, 14, 5, 42)
+    expect(formatShortTime(value, "en")).toMatch(/^2:05\sPM$/)
+    expect(formatShortTime(value, "fr")).toBe("14:05")
   })
 })

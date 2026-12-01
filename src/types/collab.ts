@@ -85,6 +85,11 @@ export interface CollabPolicy {
   approvalTimeout: ApprovalTimeout
   /** Master switch for per-device urgent push. */
   urgentPushEnabled: boolean
+  /**
+   * Largest media file a collaborator's item may copy to the host, in MB
+   * (0 = no limit). Bigger files stay "too large" and can't go live.
+   */
+  mediaSyncMaxMb: number
   devices: DeviceRecord[]
 }
 

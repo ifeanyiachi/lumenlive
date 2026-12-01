@@ -3,6 +3,7 @@ import {
   loopRequested,
   hasTrimBoundary,
   nativeLoopEnabled,
+  scheduleItemLoops,
   type MediaLoopConfig,
 } from "./loop-mode"
 
@@ -61,6 +62,28 @@ describe("loop-mode", () => {
       const trimmedOut: MediaLoopConfig = { loop: true, trimEnd: 20 }
       expect(nativeLoopEnabled(trimmedIn)).toBe(false)
       expect(nativeLoopEnabled(trimmedOut)).toBe(false)
+    })
+  })
+
+  describe("scheduleItemLoops", () => {
+    it("defaults videos to looping when nothing was set", () => {
+      expect(scheduleItemLoops({}, "video")).toBe(true)
+    })
+
+    it("does not default audio, images or unknown types to looping", () => {
+      expect(scheduleItemLoops({}, "audio")).toBe(false)
+      expect(scheduleItemLoops({}, "image")).toBe(false)
+      expect(scheduleItemLoops({}, undefined)).toBe(false)
+    })
+
+    it("honours an explicit loop switch either way", () => {
+      expect(scheduleItemLoops({ loop: false }, "video")).toBe(false)
+      expect(scheduleItemLoops({ loop: true }, "audio")).toBe(true)
+    })
+
+    it("respects an explicitly chosen end action on a video", () => {
+      expect(scheduleItemLoops({ endAction: "next" }, "video")).toBe(false)
+      expect(scheduleItemLoops({ endAction: "hold" }, "video")).toBe(false)
     })
   })
 })

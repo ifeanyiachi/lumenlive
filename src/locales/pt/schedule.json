@@ -8,7 +8,9 @@
     "delete": "Excluir programação",
     "all": "Tudo",
     "aiVerses": "Versículos de IA",
-    "songs": "Canções"
+    "songs": "Canções",
+    "undo": "Desfazer minha última alteração",
+    "redo": "Refazer"
   },
   "actions": {
     "present": "Apresentar",

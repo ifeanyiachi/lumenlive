@@ -6,11 +6,9 @@ import {
   isValidTheme,
 } from "./validation"
 import {
-  ANNOUNCEMENT_BUILTIN,
   COUNTDOWN_BUILTIN,
   OVERLAY_BUILTIN,
   SCRIPTURE_BUILTIN,
-  SERMON_BUILTIN,
   SONG_BUILTIN,
 } from "../builtins"
 
@@ -42,16 +40,6 @@ describe("validateTheme — required placeholders", () => {
     const r = validateTheme(EMPTY_BY_TYPE("song"))
     expect(r.valid).toBe(false)
     expect(r.errors[0]).toMatch(/role "lyrics"/)
-  })
-
-  it("sermon reports both missing title and points", () => {
-    const r = validateTheme(EMPTY_BY_TYPE("sermon"))
-    expect(r.errors).toHaveLength(2)
-  })
-
-  it("announcement requires title and body", () => {
-    expect(REQUIRED_PLACEHOLDERS.announcement.map((p) => p)).toHaveLength(2)
-    expect(validateTheme(EMPTY_BY_TYPE("announcement")).valid).toBe(false)
   })
 
   it("countdown without a timer placeholder is invalid", () => {
@@ -107,9 +95,7 @@ describe("built-in themes are all valid", () => {
     ["scripture", SCRIPTURE_BUILTIN],
     ["song", SONG_BUILTIN],
     ["countdown", COUNTDOWN_BUILTIN],
-    ["sermon", SERMON_BUILTIN],
     ["overlay", OVERLAY_BUILTIN],
-    ["announcement", ANNOUNCEMENT_BUILTIN],
   ] as const)("%s built-in satisfies its type", (_name, theme) => {
     expect(validateTheme(theme)).toEqual({ valid: true, errors: [] })
   })

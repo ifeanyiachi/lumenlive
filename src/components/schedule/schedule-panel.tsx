@@ -39,6 +39,10 @@ import {
 import { ScheduleSongsTab } from "@/components/schedule/schedule-songs-tab"
 import { ScheduleAllTab } from "@/components/schedule/tabs/schedule-all-tab"
 import { ServiceCollaboratorsButton } from "@/components/collab/service-collaborators"
+import { HostFilesButton } from "@/components/collab/host-files"
+import { useItemEditLock } from "@/hooks/use-item-edit-lock"
+import { ScheduleUndoButtons } from "@/components/schedule/schedule-undo"
+import { handleUndoShortcut } from "@/components/schedule/schedule-undo-shortcut"
 import { AIVersesTab } from "@/components/schedule/tabs/ai-verses-tab"
 import { ScheduleParseError } from "@/lib/schedule-io"
 import {
@@ -54,6 +58,7 @@ import type {
 
 export function SchedulePanel() {
   const { t } = useTranslation("schedule")
+  const { t: tSettings } = useTranslation("settings")
   const typeLabels = getTypeLabels()
   const [editingItem, setEditingItem] = useState<ScheduleItem | null>(null)
   const [editingScripture, setEditingScripture] =
@@ -93,6 +98,12 @@ export function SchedulePanel() {
   })
 
   const activeSchedule = schedules.find((sc) => sc.id === activeScheduleId)
+  // The word-study editor saves on confirm; hold its item's edit lock while
+  // it's open (the other editors take theirs themselves).
+  const lexiconLock = useItemEditLock(
+    activeScheduleId ?? "",
+    editingLexicon?.id ?? null
+  )
 
   const handleCreateSchedule = () => {
     const id = useScheduleStore.getState().createSchedule()
@@ -145,6 +156,9 @@ export function SchedulePanel() {
     <div
       data-slot="schedule-panel"
       className="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-card"
+      onKeyDown={(e) => {
+        if (activeScheduleId) handleUndoShortcut(e, activeScheduleId)
+      }}
     >
       <PanelHeader title={t("panel.title")}>
         <div className="flex items-center gap-0.5">
@@ -168,6 +182,8 @@ export function SchedulePanel() {
           </Button>
           {activeScheduleId && (
             <>
+              <ScheduleUndoButtons scheduleId={activeScheduleId} />
+              <HostFilesButton />
               <ServiceCollaboratorsButton scheduleId={activeScheduleId} />
               <Button
                 variant="ghost"
@@ -306,6 +322,14 @@ export function SchedulePanel() {
           card={editingLexicon.cardData}
           mode="edit"
           onSaved={(cardData) => {
+            if (lexiconLock.readOnly) {
+              toast.error(
+                tSettings("collaboration.lock.heldBy", {
+                  name: lexiconLock.holderName,
+                })
+              )
+              return
+            }
             useScheduleStore
               .getState()
               .updateItem(activeScheduleId, editingLexicon.id, {

@@ -4,9 +4,16 @@ import { useThemesStore } from "@/stores/themes"
 import { buildThemeRegistry } from "@/lib/theme/registry"
 import { safeFileSrc } from "@/lib/media/safe-file-src"
 import {
+  activeOverlayThemes,
   drawOperatorOverlays,
   overlaysNeedAnimation,
 } from "@/lib/broadcast-output/operator-overlay-data"
+import { preloadSlideAssets } from "@/lib/broadcast-output/asset-cache"
+import {
+  ensureVideo,
+  pauseVideosExcept,
+  slideVideoSources,
+} from "@/lib/slide-renderer/videos"
 import { cn } from "@/lib/utils"
 
 /**
@@ -40,6 +47,7 @@ export const OverlayCanvas = memo(function OverlayCanvas({
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map())
+  const videoCacheRef = useRef<Map<string, HTMLVideoElement>>(new Map())
   const rafRef = useRef<number>(0)
 
   const draw = useCallback(() => {
@@ -56,7 +64,8 @@ export const OverlayCanvas = memo(function OverlayCanvas({
       1080,
       { props, activeAlerts, alertTemplates, activeCountdowns, timers, themes },
       imageCacheRef.current,
-      Date.now()
+      Date.now(),
+      videoCacheRef.current
     )
   }, [props, activeAlerts, alertTemplates, activeCountdowns, timers, themes])
 
@@ -81,18 +90,70 @@ export const OverlayCanvas = memo(function OverlayCanvas({
     }
   }, [props, draw])
 
+  // Preload the images of the themes live alerts/countdowns paint with. Theme
+  // image urls are already webview-loadable (as on the audience, which loads
+  // them raw), so they need no `safeFileSrc`; cached urls are a no-op.
+  const overlayThemes = useMemo(
+    () =>
+      activeOverlayThemes({
+        activeAlerts,
+        alertTemplates,
+        activeCountdowns,
+        timers,
+        themes,
+      }),
+    [activeAlerts, alertTemplates, activeCountdowns, timers, themes]
+  )
+  useEffect(() => {
+    for (const theme of overlayThemes) {
+      preloadSlideAssets(theme, imageCacheRef.current, draw)
+    }
+  }, [overlayThemes, draw])
+
+  // Play those themes' videos (always muted — the operator never hears a
+  // second copy of the audience audio) and pause any no longer on screen.
+  const overlayVideos = useMemo(
+    () => slideVideoSources(...overlayThemes),
+    [overlayThemes]
+  )
+  useEffect(() => {
+    const cache = videoCacheRef.current
+    pauseVideosExcept(cache, new Set(overlayVideos.map((v) => v.url)))
+    for (const src of overlayVideos) {
+      ensureVideo(cache, src, { forceMute: true })
+    }
+  }, [overlayVideos])
+  // Release every decoded video on unmount.
+  useEffect(() => {
+    const cache = videoCacheRef.current
+    return () => {
+      for (const v of cache.values()) {
+        v.pause()
+        v.src = ""
+      }
+      cache.clear()
+    }
+  }, [])
+
   // One draw on any change; a per-frame RAF only while something animates (a
   // marquee scrolls, a countdown ticks/flashes) — static props/alerts need none.
   useEffect(() => {
     draw()
-    if (!overlaysNeedAnimation(props, activeCountdowns.length)) return
+    if (
+      !overlaysNeedAnimation(
+        props,
+        activeCountdowns.length,
+        overlayVideos.length > 0
+      )
+    )
+      return
     const loop = () => {
       draw()
       rafRef.current = requestAnimationFrame(loop)
     }
     rafRef.current = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(rafRef.current)
-  }, [draw, props, activeCountdowns.length])
+  }, [draw, props, activeCountdowns.length, overlayVideos.length])
 
   return (
     <div

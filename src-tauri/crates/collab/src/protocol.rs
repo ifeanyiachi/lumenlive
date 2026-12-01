@@ -7,10 +7,15 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::transfer::FileMsg;
+
 /// Bumped on any incompatible change. A host refuses a joiner speaking a
 /// different version with [`RefusalReason::Protocol`], so the user sees
 /// "update `LumenLive`" instead of a confusing failure later.
-pub const PROTOCOL_VERSION: u32 = 1;
+///
+/// 2: shared editing, going live together and media sync (`Op`, `Presence`,
+/// `Live`, `OpResult`, `Resources`, `File`).
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Largest frame either side accepts. Schedules carry cached scripture text and
 /// slide data, so this is generous, but bounded so a peer can't exhaust memory.
@@ -44,6 +49,36 @@ pub enum ClientMsg {
     /// Opaque to Rust: the host app checks the sender's role and the action.
     Admin {
         action: Value,
+    },
+    /// A schedule edit for the host to check and apply. Opaque to Rust: the
+    /// host app validates it and decides whether this peer may make it.
+    Op {
+        payload: Value,
+    },
+    /// What this collaborator is viewing and editing (the editor it has open
+    /// is its edit lock request). Opaque to Rust, like `Op`.
+    Presence {
+        payload: Value,
+    },
+    /// A request to put something on the host's output (an item, a verse,
+    /// clear/blank, an alert). Opaque to Rust; the host app applies the
+    /// go-live rules.
+    Live {
+        payload: Value,
+    },
+    /// Media sync: a file-transfer message (handled in Rust, see `transfer`).
+    File {
+        msg: FileMsg,
+    },
+    /// "May I send you this file?" — for the host's shared folder. Opaque to
+    /// Rust; the host app asks its user and then pulls the file.
+    Upload {
+        payload: Value,
+    },
+    /// "Send me previews of these shared-folder files." Opaque to Rust; the
+    /// host app answers with an `OpResult`.
+    Thumbs {
+        payload: Value,
     },
 }
 
@@ -91,6 +126,35 @@ pub enum HostMsg {
     /// `null` clears it (the device is no longer a co-host).
     Admin {
         payload: Value,
+    },
+    /// What became of one of this collaborator's requests: an edit that wasn't
+    /// simply applied (rejected, sent for approval, answered later), or a
+    /// go-live request (applied, waiting, denied). Sent to that collaborator
+    /// only.
+    OpResult {
+        payload: Value,
+    },
+    /// Who is connected, what they are viewing, item edit locks and the
+    /// current editing rules. Cached like the snapshot for new joiners.
+    Presence {
+        seq: u64,
+        payload: Value,
+    },
+    /// The songs, presentations and themes the shared schedule's items need,
+    /// for collaborators who don't have them. Cached for new joiners.
+    Resources {
+        seq: u64,
+        payload: Value,
+    },
+    /// What's in the host's shared folder (names, types, sizes — not the
+    /// files). Cached for new joiners.
+    Catalog {
+        seq: u64,
+        payload: Value,
+    },
+    /// Media sync: a file-transfer message (handled in Rust, see `transfer`).
+    File {
+        msg: FileMsg,
     },
 }
 
@@ -181,11 +245,83 @@ mod tests {
             HostMsg::Admin {
                 payload: json!({"approvals": []}),
             },
+            HostMsg::OpResult {
+                payload: json!({"type": "rejected", "seq": 1}),
+            },
+            HostMsg::Presence {
+                seq: 5,
+                payload: json!({"locks": []}),
+            },
+            HostMsg::Resources {
+                seq: 6,
+                payload: json!({"songs": []}),
+            },
+            HostMsg::Catalog {
+                seq: 7,
+                payload: json!({"files": []}),
+            },
+            HostMsg::File {
+                msg: FileMsg::Pull {
+                    transfer_id: "t".into(),
+                    offset: 7,
+                },
+            },
         ];
         for msg in msgs {
             let text = serde_json::to_string(&msg).unwrap();
             assert_eq!(serde_json::from_str::<HostMsg>(&text).unwrap(), msg);
         }
+    }
+
+    #[test]
+    fn edit_messages_are_tagged_and_carry_opaque_payloads() {
+        assert_eq!(
+            serde_json::to_value(ClientMsg::Op {
+                payload: json!({"seq": 1})
+            })
+            .unwrap(),
+            json!({"type": "op", "payload": {"seq": 1}})
+        );
+        let presence: ClientMsg =
+            serde_json::from_value(json!({"type": "presence", "payload": {"editingItemId": "a"}}))
+                .unwrap();
+        assert_eq!(
+            presence,
+            ClientMsg::Presence {
+                payload: json!({"editingItemId": "a"})
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(ClientMsg::Live {
+                payload: json!({"ref": 1})
+            })
+            .unwrap(),
+            json!({"type": "live", "payload": {"ref": 1}})
+        );
+        assert_eq!(
+            serde_json::to_value(HostMsg::OpResult {
+                payload: json!({"type": "requested"})
+            })
+            .unwrap(),
+            json!({"type": "opResult", "payload": {"type": "requested"}})
+        );
+    }
+
+    #[test]
+    fn file_messages_nest_their_kind() {
+        assert_eq!(
+            serde_json::to_value(ClientMsg::File {
+                msg: FileMsg::Request {
+                    transfer_id: "t".into(),
+                    key: json!({"mediaAssetId": "a"}),
+                },
+            })
+            .unwrap(),
+            json!({
+                "type": "file",
+                "msg": {"kind": "request", "transferId": "t", "key": {"mediaAssetId": "a"}},
+            })
+        );
     }
 
     #[test]

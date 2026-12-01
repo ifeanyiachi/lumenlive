@@ -26,6 +26,18 @@ export interface AlertTemplate {
     width: number
     color: string
   }
+  /**
+   * How the alert is drawn on output — the same choice countdown timers offer:
+   *  - "custom" (default): the inline layout/colour/text fields above, painted
+   *    as a bar.
+   *  - "theme": render through an `overlay` theme (`themeId`), whose `body`
+   *    placeholder receives the message (see `lib/alerts/alert-content`). Falls
+   *    back to custom when the theme is missing.
+   * Optional so templates saved before this existed stay "custom".
+   */
+  styleMode?: "custom" | "theme"
+  /** The `overlay` theme to render with when `styleMode === "theme"`. */
+  themeId?: string
 }
 
 export interface ActiveAlert {
@@ -91,6 +103,13 @@ export interface CountdownTimer {
     | "bottom-right"
     | "center"
     | "fullscreen"
+  /**
+   * Text shown with the timer on the output (e.g. "Service starts in"). The
+   * timer's `label` is its name and is never shown on an output. Optional only
+   * for timers saved before this field existed (see `withDisplayText`).
+   */
+  displayText?: string
+  /** Whether `displayText` is shown. */
   showLabel: boolean
   endAction: CountdownEndAction
   /**
@@ -115,6 +134,12 @@ export interface ActiveCountdown {
   startedAt: number
   /** Duration-mode length; `adjustCountdown` mutates this for ±time. */
   durationSeconds: number
+  /**
+   * The length this run started with, before any ± adjustment — what Restart
+   * returns to. Optional so runs persisted/broadcast before it existed still
+   * parse; readers fall back to the timer's saved `durationSeconds`.
+   */
+  initialDurationSeconds?: number
   /** Clock-mode absolute target (epoch ms); `adjustCountdown` shifts this. */
   targetEpochMs?: number
   state: "running" | "paused"
@@ -136,6 +161,7 @@ export const DEFAULT_COUNTDOWN: CountdownTimer = {
   fontSize: 64,
   fontFamily: "Inter",
   position: "center",
+  displayText: "",
   showLabel: true,
   endAction: "flash",
 }

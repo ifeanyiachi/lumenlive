@@ -48,12 +48,7 @@ export interface PresentedSlide {
  * `type`, which must match the theme's {@link ThemeType}.
  */
 export type PresentContent =
-  | ScriptureContent
-  | SongContent
-  | CountdownContent
-  | SermonContent
-  | OverlayContent
-  | AnnouncementContent
+  ScriptureContent | SongContent | CountdownContent | OverlayContent
 
 /** Live scripture: the pushed reference + verse segments. */
 export interface ScriptureContent {
@@ -97,23 +92,13 @@ export interface CountdownContent {
 }
 
 /**
- * Sermon title + points. Authored at build time; the optional overrides let a
- * caller substitute live values without re-authoring the theme.
+ * Overlay/lower-third content. Overlays composite over live and need no content
+ * (a logo bug presents as authored), but a themed alert fills them: `title` and
+ * `body` element-swap into the `role:"title"` / `role:"body"` placeholders when
+ * the theme has them. Omitted fields keep the authored text.
  */
-export interface SermonContent {
-  type: "sermon"
-  title?: string
-  points?: string
-}
-
-/** Overlay/lower-third composites over live; authored, no required content. */
 export interface OverlayContent {
   type: "overlay"
-}
-
-/** Announcement title + body, authored with optional live overrides. */
-export interface AnnouncementContent {
-  type: "announcement"
   title?: string
   body?: string
 }

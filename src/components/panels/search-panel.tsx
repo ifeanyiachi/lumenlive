@@ -8,6 +8,7 @@ import {
   ImageIcon,
   LayoutTemplateIcon,
   MusicIcon,
+  ListIcon,
 } from "lucide-react"
 import { useBible, bibleActions } from "@/hooks/use-bible"
 import { useBibleStore, useSettingsStore } from "@/stores"
@@ -33,6 +34,8 @@ import {
   QuickNavInput,
   type QuickNavHandle,
 } from "@/components/panels/search/quick-nav-input"
+import { ReferencePicker } from "@/components/panels/search/reference-picker"
+import type { BookSearchMode } from "@/stores/settings-store"
 import { toast } from "sonner"
 
 type SearchTab = "book" | "context"
@@ -49,6 +52,21 @@ const CONTENT_TABS: {
   { value: "song", labelKey: "search.tabs.song", icon: MusicIcon },
 ]
 
+const BOOK_SEARCH_MODES: {
+  mode: BookSearchMode
+  labelKey: string
+  titleKey?: string
+  icon: typeof BookOpenIcon
+}[] = [
+  { mode: "text", labelKey: "search.bookSearch", icon: BookOpenIcon },
+  {
+    mode: "dropdowns",
+    labelKey: "search.mode.dropdowns",
+    titleKey: "search.mode.dropdownsHint",
+    icon: ListIcon,
+  },
+]
+
 export function SearchPanel() {
   const { t } = useTranslation("panels")
   const [contentTab, setContentTab] = useState<ContentTab>("verse")
@@ -63,6 +81,8 @@ export function SearchPanel() {
   const lexiconSetting = useSettingsStore((s) => s.lexiconEnabled)
   const hasLexicon = useCan("lexicon")
   const lexiconEnabled = lexiconSetting && hasLexicon
+  // Typed quick-nav field vs. Book / Chapter / Verse dropdowns (persisted).
+  const bookSearchMode = useSettingsStore((s) => s.bookSearchMode)
   // Context (meaning-based) search is a Starter capability; Free stays on the
   // Book-search tab. The tab is shown but locked — selecting it prompts to upgrade.
   const canContextSearch = useCan("context_search")
@@ -71,11 +91,19 @@ export function SearchPanel() {
   // editor-open paths (single-verse formatting + multi-verse edit) so a Free
   // operator is prompted instead of the editor opening.
   const openVerseEditor = (verse: Verse) => {
-    if (requireFeature("verse_editing", "Verse editing", () => setEditingVerse(verse)))
+    if (
+      requireFeature("verse_editing", "Verse editing", () =>
+        setEditingVerse(verse)
+      )
+    )
       setEditingVerse(verse)
   }
   const openMultiVerseEditor = () => {
-    if (requireFeature("verse_editing", "Verse editing", () => setMultiEditOpen(true)))
+    if (
+      requireFeature("verse_editing", "Verse editing", () =>
+        setMultiEditOpen(true)
+      )
+    )
       setMultiEditOpen(true)
   }
   // Book-search rows key by real `verse.id` (number); context-search results
@@ -201,6 +229,18 @@ export function SearchPanel() {
       }
     }
   }, [currentChapter, selectedVerseId, selectedVerse])
+
+  // Dropdown-mode browsing: changing book or chapter shows that passage without
+  // selecting a verse (only the verse picker navigates/selects).
+  const handlePickBook = useCallback((book: Book) => {
+    setSelectedBook(book)
+    setChapter(1)
+    setSelectedVerseId(null)
+  }, [])
+  const handlePickChapter = useCallback((n: number) => {
+    setChapter(n)
+    setSelectedVerseId(null)
+  }, [])
 
   const applyNavigationSelection = useCallback(
     (book: Book, navChapter: number) => {
@@ -358,26 +398,52 @@ export function SearchPanel() {
       {contentTab === "verse" && (
         <div className="flex min-h-11 shrink-0 items-center gap-0 border-b border-border">
           <div className="flex items-center gap-1 px-3 py-1.5">
-            <button
-              data-tour="book-search"
-              onClick={() => setActiveTab("book")}
+            {/* Book search's two input styles as one tabbed group: typed
+                reference vs. Book / Chapter / Verse pickers. */}
+            <div
+              role="tablist"
+              aria-label={t("search.mode.label")}
               className={cn(
-                "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
-                activeTab === "book"
-                  ? "border-primary/50 bg-primary/15"
-                  : "border-border text-muted-foreground hover:text-foreground"
+                "flex items-stretch overflow-hidden rounded-md border transition-colors",
+                activeTab === "book" ? "border-primary/50" : "border-border"
               )}
             >
-              <BookOpenIcon
-                className={cn(
-                  "size-3.5",
-                  activeTab === "book"
-                    ? "text-primary"
-                    : "text-muted-foreground"
-                )}
-              />
-              {t("search.bookSearch")}
-            </button>
+              {BOOK_SEARCH_MODES.map(
+                ({ mode, labelKey, titleKey, icon: Icon }) => {
+                  const active = activeTab === "book" && bookSearchMode === mode
+                  return (
+                    <button
+                      key={mode}
+                      role="tab"
+                      aria-selected={active}
+                      title={titleKey ? t(titleKey) : undefined}
+                      data-tour={mode === "text" ? "book-search" : undefined}
+                      onClick={() => {
+                        useSettingsStore.getState().setBookSearchMode(mode)
+                        setActiveTab("book")
+                      }}
+                      className={cn(
+                        "flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium transition-colors not-first:border-l",
+                        activeTab === "book"
+                          ? "border-primary/50"
+                          : "border-border",
+                        active
+                          ? "bg-primary/15"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Icon
+                        className={cn(
+                          "size-3.5",
+                          active ? "text-primary" : "text-muted-foreground"
+                        )}
+                      />
+                      {t(labelKey)}
+                    </button>
+                  )
+                }
+              )}
+            </div>
             <button
               data-tour="context-search"
               onClick={() => {
@@ -412,12 +478,28 @@ export function SearchPanel() {
           </div>
 
           {activeTab === "book" ? (
-            <QuickNavInput
-              ref={quickNavRef}
-              books={books}
-              translations={translations}
-              activeTranslationId={activeTranslationId}
-            />
+            <>
+              {bookSearchMode === "text" ? (
+                <QuickNavInput
+                  ref={quickNavRef}
+                  books={books}
+                  translations={translations}
+                  activeTranslationId={activeTranslationId}
+                />
+              ) : (
+                <ReferencePicker
+                  books={books}
+                  translations={translations}
+                  activeTranslationId={activeTranslationId}
+                  selectedBook={selectedBook}
+                  chapter={chapter}
+                  currentChapter={currentChapter}
+                  effectiveSelectedVerseId={effectiveSelectedVerseId}
+                  onBookChange={handlePickBook}
+                  onChapterChange={handlePickChapter}
+                />
+              )}
+            </>
           ) : (
             <div className="flex flex-1 items-center gap-2 pr-3">
               <ContextSearchInput onSearch={handleContextSearch} />

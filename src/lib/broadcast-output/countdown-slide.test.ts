@@ -79,9 +79,9 @@ describe("buildCountdownSlide", () => {
     expect(t.durationSeconds).toBe(50)
   })
 
-  it("synthesises the label heading from the runtime timer label", () => {
+  it("synthesises the label heading from the timer's on-screen text", () => {
     const slide = buildCountdownSlide(
-      timer({ label: "Doors open" }),
+      timer({ label: "Pre-service", displayText: "Doors open" }),
       theme,
       countdown,
       11000
@@ -89,6 +89,19 @@ describe("buildCountdownSlide", () => {
     const label = slide.elements.find((e) => e.type === "text")
     expect(label).toBeDefined()
     if (label?.type === "text") expect(label.text).toBe("Doors open")
+  })
+
+  it("never puts the timer's name on screen", () => {
+    const slide = buildCountdownSlide(
+      timer({ label: "Pre-service", displayText: "" }),
+      theme,
+      countdown,
+      11000
+    )
+    const texts = slide.elements.flatMap((e) =>
+      e.type === "text" ? [e.text] : []
+    )
+    expect(texts).not.toContain("Pre-service")
   })
 
   it("reuses the cached slide across frames, only updating the time", () => {

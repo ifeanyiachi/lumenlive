@@ -4,7 +4,12 @@ import {
   findMarkerInDirection,
   relativeSeekTarget,
 } from "./markers"
-import { formatClock, resolveMediaDisplay, isAtLiveEdge } from "./transport"
+import {
+  formatClock,
+  resolveMediaDisplay,
+  isAtLiveEdge,
+  resumePosition,
+} from "./transport"
 import { applyMuteParam } from "./presentation"
 
 interface Marker {
@@ -36,6 +41,26 @@ describe("markers", () => {
     expect(relativeSeekTarget(10, 1)).toBe(15)
     expect(relativeSeekTarget(10, -1)).toBe(5)
     expect(relativeSeekTarget(2, -1)).toBe(0)
+  })
+})
+
+describe("resumePosition", () => {
+  it("resumes a mid-clip pause in place", () => {
+    expect(resumePosition(12, 60)).toBeNull()
+    expect(resumePosition(12, 60, 5, 30)).toBeNull()
+  })
+
+  it("restarts a finished clip from its in-point", () => {
+    expect(resumePosition(60, 60)).toBe(0)
+    expect(resumePosition(59.97, 60, 5)).toBe(5)
+  })
+
+  it("treats the trimmed out-point as the end", () => {
+    expect(resumePosition(30, 60, 5, 30)).toBe(5)
+  })
+
+  it("never restarts when the duration is unknown", () => {
+    expect(resumePosition(0, 0)).toBeNull()
   })
 })
 

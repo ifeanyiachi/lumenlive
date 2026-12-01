@@ -11,7 +11,10 @@
  *   2. cancel the previous frame loop and pause the previous background video;
  *   3. start a per-frame redraw loop for an animated background, or play (and
  *      loop on) a video background — reusing a cached `<video>` when present,
- *      otherwise creating and caching one.
+ *      otherwise creating and caching one;
+ *   4. play the slide's video elements (always muted on the operator side) and
+ *      keep a redraw loop going while any are on the slide; cached videos the
+ *      new slide does not use are paused.
  *
  * Returns a disposer that cancels the frame loop (call it on effect cleanup). No
  * React/Zustand/Tauri here — only DOM primitives (`<video>`, `requestAnimationFrame`),
@@ -25,6 +28,7 @@ import {
   slideHasVideoBackground,
 } from "./predicates"
 import { ensureSlideImages } from "@/lib/slide-image-cache"
+import { ensureVideo, pauseVideosExcept, slideVideoSources } from "./videos"
 
 /**
  * Persistent per-canvas handles the loop reads and mutates across effect runs.
@@ -62,6 +66,8 @@ export function runSlidePreviewEffect(
   if (refs.videoRef.current) {
     refs.videoRef.current.pause()
   }
+  const videoSources = slideVideoSources(slide)
+  pauseVideosExcept(refs.videoCache, new Set(videoSources.map((v) => v.url)))
 
   const startLoop = () => {
     const tick = () => {
@@ -71,7 +77,19 @@ export function runSlidePreviewEffect(
     refs.rafRef.current = requestAnimationFrame(tick)
   }
 
+  const elementVideos = videoSources.filter(
+    (v) =>
+      !slideHasVideoBackground(slide) || v.url !== slide.background.videoUrl
+  )
+  for (const src of elementVideos) {
+    ensureVideo(refs.videoCache, src, { forceMute: true, onReady: draw })
+  }
+
   if (slideHasAnimatedBackground(slide) || slideHasTimer(slide)) {
+    startLoop()
+  } else if (elementVideos.length > 0 && !slideHasVideoBackground(slide)) {
+    // Video elements move every frame; the video-background branch below runs
+    // its own loop (which also repaints these), so only start one here.
     startLoop()
   } else if (slideHasVideoBackground(slide)) {
     const url = slide.background.videoUrl!

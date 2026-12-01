@@ -13,6 +13,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 import { useScheduleStore } from "./schedule-store"
 import type { ScheduleState } from "./schedule/types"
 import { createNavigationSlice } from "./schedule/navigation"
+import { createHistorySlice } from "./schedule/history"
 import { createLegacyItemsSlice } from "./schedule/__fixtures__/legacy-items"
 import { createLegacyScheduleCrudSlice } from "./schedule/__fixtures__/legacy-schedule-crud"
 
@@ -29,6 +30,8 @@ const useLegacyStore = create<ScheduleState>()((...a) => ({
   ...createLegacyScheduleCrudSlice(...a),
   ...createLegacyItemsSlice(...a),
   ...createNavigationSlice(...a),
+  // Not part of the parity comparison; present so the store is complete.
+  ...createHistorySlice(...a),
 }))
 
 type Store = typeof useScheduleStore

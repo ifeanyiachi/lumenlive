@@ -1103,6 +1103,23 @@ describe("broadcast store stage-layout designer", () => {
   })
 })
 
+describe("broadcast store — monitor sync", () => {
+  beforeEach(async () => {
+    emitToMock.mockReset()
+    emitToMock.mockResolvedValue(undefined)
+    vi.resetModules()
+  })
+
+  it("syncMonitors bumps the nonce without touching the outputs", async () => {
+    const { useBroadcastStore } = await import("./broadcast-store")
+    const before = useBroadcastStore.getState().monitorSyncNonce
+    useBroadcastStore.getState().syncMonitors()
+    useBroadcastStore.getState().syncMonitors()
+    expect(useBroadcastStore.getState().monitorSyncNonce).toBe(before + 2)
+    expect(emitToMock).not.toHaveBeenCalled()
+  })
+})
+
 describe("broadcast store — verse pagination stepping", () => {
   beforeEach(async () => {
     emitToMock.mockReset()

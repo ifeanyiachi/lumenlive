@@ -298,13 +298,14 @@ describe("drawStageDisplay — live data sources (Phase 4)", () => {
     }
   }
 
-  it("renders a running countdown in the timer's format, with its label", () => {
+  it("renders a running countdown in the timer's format, with its on-screen text", () => {
     const { layout } = only("timer")
     const ops = render(layout, {
       timer: stageTimer(
         { durationSeconds: 90 },
         {
-          label: "Sermon",
+          label: "Sermon timer",
+          displayText: "Sermon",
           format: "mm:ss",
           textColor: "#e0e0e0",
         }
@@ -313,7 +314,8 @@ describe("drawStageDisplay — live data sources (Phase 4)", () => {
     const t = text(ops, "01:30")
     expect(t).toBeTruthy()
     expect(t?.fillStyle).toBe("#e0e0e0")
-    expect(text(ops, "Sermon")).toBeTruthy() // header label from the countdown
+    expect(text(ops, "Sermon")).toBeTruthy() // header from the on-screen text
+    expect(text(ops, "Sermon timer")).toBeFalsy() // the name stays private
   })
 
   it("recolours from the countdown's own warn/danger thresholds", () => {

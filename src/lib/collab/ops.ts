@@ -124,6 +124,31 @@ export function applyOp(
 }
 
 /**
+ * One op equivalent to applying `a` then `b`, when they are steps of the same
+ * continuous gesture: updates to the same item (patches merged, later fields
+ * winning) or renames of the same schedule (the last name wins). `null` when
+ * they don't combine. Used to send — and undo — a gesture as one change.
+ */
+export function coalesce(a: ScheduleOp, b: ScheduleOp): ScheduleOp | null {
+  if (
+    a.type === "updateItem" &&
+    b.type === "updateItem" &&
+    a.scheduleId === b.scheduleId &&
+    a.itemId === b.itemId
+  ) {
+    return { ...b, patch: { ...a.patch, ...b.patch } }
+  }
+  if (
+    a.type === "renameSchedule" &&
+    b.type === "renameSchedule" &&
+    a.scheduleId === b.scheduleId
+  ) {
+    return b
+  }
+  return null
+}
+
+/**
  * Where `Array.prototype.splice(index, …)` would start on a list of `length`:
  * fractions truncate, NaN is 0, negatives count from the end, and everything
  * clamps to `[0, length]`. The store's index-based API keeps exactly the

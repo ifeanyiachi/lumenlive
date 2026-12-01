@@ -6,9 +6,7 @@ import type { Theme } from "@/types/theme"
 import { presentScripture, presentScripturePages } from "./scripture"
 import { presentSong } from "./song"
 import { presentCountdown } from "./countdown"
-import { presentSermon } from "./sermon"
 import { presentOverlay } from "./overlay"
-import { presentAnnouncement } from "./announcement"
 import type { PresentContent, PresentedSlide } from "./types"
 
 export type {
@@ -18,9 +16,7 @@ export type {
   ScriptureContent,
   SongContent,
   CountdownContent,
-  SermonContent,
   OverlayContent,
-  AnnouncementContent,
 } from "./types"
 
 export {
@@ -28,9 +24,7 @@ export {
   presentScripturePages,
   presentSong,
   presentCountdown,
-  presentSermon,
   presentOverlay,
-  presentAnnouncement,
 }
 
 /**
@@ -57,11 +51,7 @@ export function presentTheme(
       return presentSong(theme, content, newId, now)
     case "countdown":
       return presentCountdown(theme, content, newId, now)
-    case "sermon":
-      return presentSermon(theme, content, newId, now)
     case "overlay":
       return presentOverlay(theme, content, newId, now)
-    case "announcement":
-      return presentAnnouncement(theme, content, newId, now)
   }
 }

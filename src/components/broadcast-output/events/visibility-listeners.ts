@@ -5,6 +5,8 @@
  * Moved verbatim from the output-window effect.
  */
 
+import { ensureVideo, slideVideoSources } from "@/lib/slide-renderer/videos"
+import { refreshVideoPlayback } from "../video-playback"
 import { safeFileSrc } from "@/lib/media/safe-file-src"
 import {
   preloadImage,
@@ -77,6 +79,9 @@ export function registerVisibilityListeners(
           img.src = safeFileSrc(path)
         }
       }
+      // Black/Logo/Clear change which videos can be seen: hold the hidden ones
+      // paused, resume the rest where they stopped.
+      refreshVideoPlayback(rt)
       rt.logDebug("Received broadcast:output-visibility", event.payload)
       rt.drawRef.current()
       rt.pushNdiBurst()
@@ -97,6 +102,7 @@ export function registerVisibilityListeners(
     (event) => {
       const theme = event.payload.theme
       const baseBg = theme.background
+      const baseVideos = slideVideoSources(theme)
       const seq = ++baseThemeSeq
       let applied = false
 
@@ -109,14 +115,14 @@ export function registerVisibilityListeners(
         if (applied || seq !== baseThemeSeq) return
         applied = true
         rt.baseThemeRef.current = theme
+        // Only now, with the new backdrop showing, stop the old one's videos (any
+        // the slide/overlays still use keep playing).
+        refreshVideoPlayback(rt)
         // A video or procedural animated base background needs a per-frame redraw
         // (draw-only — it never pushes NDI on its own); static backgrounds
         // (solid/gradient/image) don't.
         renderLoop.deactivate("baseVideo")
-        if (
-          (baseBg.type === "video" && baseBg.videoUrl) ||
-          baseBg.type === "animated"
-        ) {
+        if (baseVideos.length > 0 || baseBg.type === "animated") {
           renderLoop.activate("baseVideo", { push: false })
         }
         rt.logDebug("Received broadcast:base-theme", { themeId: theme.id })
@@ -124,39 +130,29 @@ export function registerVisibilityListeners(
         rt.pushNdiBurst()
       }
 
-      // The base backdrop renders through `renderSlide` (RF3a), which draws a video
-      // background from the LIVE video cache — not the image cache. So create, load,
-      // and play the base video into that cache (mirroring the slide-listener), then
-      // swap once it can paint.
-      if (baseBg.type === "video" && baseBg.videoUrl) {
-        const url = baseBg.videoUrl
-        const cached = rt.videoCacheRef.current.get(url)
-        if (cached) {
-          cached.currentTime = 0
-          void cached.play()
-          if (cached.readyState < 2) {
-            cached.addEventListener("loadeddata", () => apply(), { once: true })
-          }
-        } else {
-          const video = document.createElement("video")
-          video.crossOrigin = "anonymous"
-          video.muted = true
-          video.loop = true
-          video.playsInline = true
-          video.src = url
-          video.onloadeddata = () => {
-            rt.videoCacheRef.current.set(url, video)
-            void video.play()
-            apply()
-          }
-          video.onerror = () => {
-            console.warn("[broadcast-output] failed to load base theme video", {
-              url,
-            })
-            apply()
-          }
-          video.load()
-        }
+      // The base backdrop renders through `renderSlide` (RF3a), which draws video
+      // (background and elements) from the LIVE video cache — not the image cache.
+      // So load and play the backdrop's videos into that cache, then swap once the
+      // background video can paint. Videos the previous backdrop already played
+      // continue; ones only it used are paused at the swap (see `apply`).
+      const cache = rt.videoCacheRef.current
+      const usage = rt.videoUsageRef.current
+      const previous = usage.set(
+        "base",
+        baseVideos.map((s) => s.url)
+      )
+      const bgVideoUrl = baseBg.type === "video" ? baseBg.videoUrl : undefined
+      for (const src of baseVideos) {
+        const isBg = src.url === bgVideoUrl
+        ensureVideo(cache, src, {
+          restart: !previous.has(src.url),
+          crossOrigin: true,
+          // The backdrop is often covered (by an opaque slide, Black, …); its
+          // videos then load but wait paused until it shows.
+          shouldPlay: () => usage.isPlaying(src.url),
+          onReady: isBg ? apply : () => rt.drawRef.current(),
+          onError: isBg ? apply : undefined,
+        })
       }
 
       // Synchronous background (solid/gradient/animated) or a warm image/video

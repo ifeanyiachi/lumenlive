@@ -10,9 +10,14 @@
 //! - `collab:peer-left` — a connection ended
 //! - `collab:peer-action` — an accepted peer asked to manage the session
 //!   (the host app checks it is a co-host and the action is allowed)
+//! - `collab:peer-message` — an accepted peer sent a schedule edit (`op`), a
+//!   presence update (`presence`) or a go-live request (`live`); the host app
+//!   validates and decides
 //! - `collab:hosts` — the discovered-host list changed
 //! - `collab:client` — this machine's connection to a host: `connected`,
 //!   `message`, or `disconnected`, in order
+//! - `collab:file` — media sync: a file request, offer, progress, done or
+//!   failure, with the peer's `connId` (null on a collaborator: the host)
 
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::PathBuf;
@@ -26,8 +31,10 @@ use lumenlive_collab::net::{self, LanAddress};
 use lumenlive_collab::protocol::{HostMsg, RefusalReason};
 use lumenlive_collab::server::{
     self, HostConfig, HostEvents, HostHandle, JoinDecision, JoinRequest, LicenceInfo, PeerInfo,
+    PeerMessageKind,
 };
 use lumenlive_collab::tls::{HostIdentity, Pin};
+use lumenlive_collab::transfer::{Accepted, FileEvent, FileMsg, Transfers};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -36,8 +43,10 @@ use tokio::sync::Mutex;
 const EVENT_JOIN_REQUEST: &str = "collab:join-request";
 const EVENT_PEER_LEFT: &str = "collab:peer-left";
 const EVENT_PEER_ACTION: &str = "collab:peer-action";
+const EVENT_PEER_MESSAGE: &str = "collab:peer-message";
 const EVENT_HOSTS: &str = "collab:hosts";
 const EVENT_CLIENT: &str = "collab:client";
+const EVENT_FILE: &str = "collab:file";
 const HOST_ID_FILE: &str = "collab-host-id";
 
 struct HostRuntime {
@@ -54,6 +63,25 @@ pub struct CollabRuntime {
     host: Option<HostRuntime>,
     client: Option<ClientHandle>,
     browser: Option<Browser>,
+    /// Media sync, for hosting and joining alike (created on first use).
+    transfers: Option<Arc<Transfers>>,
+}
+
+/// The media-sync store: received files live in `collab/media`, named by hash.
+fn transfers(app: &AppHandle, rt: &mut CollabRuntime) -> Result<Arc<Transfers>, String> {
+    if let Some(t) = &rt.transfers {
+        return Ok(t.clone());
+    }
+    let t = Arc::new(Transfers::new(collab_dir(app)?.join("media")));
+    rt.transfers = Some(t.clone());
+    Ok(t)
+}
+
+fn emit_file(app: &AppHandle, conn_id: Option<&str>, event: &FileEvent) {
+    let _ = app.emit(
+        EVENT_FILE,
+        serde_json::json!({ "connId": conn_id, "event": event }),
+    );
 }
 
 pub type CollabState = Mutex<CollabRuntime>;
@@ -112,6 +140,10 @@ fn verify_joiner_licence(token: &str, device_id: &str) -> LicenceInfo {
 struct HostEmitter(AppHandle);
 
 impl HostEvents for HostEmitter {
+    fn file_event(&self, conn_id: &str, event: FileEvent) {
+        emit_file(&self.0, Some(conn_id), &event);
+    }
+
     fn join_request(&self, req: JoinRequest) {
         let _ = self.0.emit(EVENT_JOIN_REQUEST, req);
     }
@@ -129,24 +161,50 @@ impl HostEvents for HostEmitter {
             serde_json::json!({ "connId": conn_id, "deviceId": device_id, "action": action }),
         );
     }
+
+    fn peer_message(&self, conn_id: &str, device_id: &str, kind: PeerMessageKind, payload: Value) {
+        let _ = self.0.emit(
+            EVENT_PEER_MESSAGE,
+            serde_json::json!({
+                "connId": conn_id,
+                "deviceId": device_id,
+                "kind": kind,
+                "payload": payload,
+            }),
+        );
+    }
 }
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum ClientEvent {
-    Connected { fingerprint: String },
-    Message { message: HostMsg },
-    Disconnected { reason: Disconnect },
+    Connected {
+        fingerprint: String,
+        ip: String,
+        port: u16,
+    },
+    Message {
+        message: HostMsg,
+    },
+    Disconnected {
+        reason: Disconnect,
+    },
 }
 
 struct ClientEmitter(AppHandle);
 
 impl ClientEvents for ClientEmitter {
-    fn connected(&self, fingerprint_hex: String) {
+    fn file_event(&self, event: FileEvent) {
+        emit_file(&self.0, None, &event);
+    }
+
+    fn connected(&self, fingerprint_hex: String, addr: SocketAddr) {
         let _ = self.0.emit(
             EVENT_CLIENT,
             ClientEvent::Connected {
                 fingerprint: fingerprint_hex,
+                ip: addr.ip().to_string(),
+                port: addr.port(),
             },
         );
     }
@@ -241,6 +299,7 @@ pub async fn collab_host_start(
     let fingerprint = identity.fingerprint();
     let host_id = host_id(&dir)?;
     let events: Arc<dyn HostEvents> = Arc::new(HostEmitter(app.clone()));
+    let media = transfers(&app, &mut rt)?;
     let config = |port| HostConfig {
         port,
         host_id: host_id.clone(),
@@ -249,6 +308,7 @@ pub async fn collab_host_start(
         identity: identity.clone(),
         verify_licence: Arc::new(verify_joiner_licence),
         max_peers: server::DEFAULT_MAX_PEERS,
+        transfers: media.clone(),
     };
     let handle = match server::start_host(config(port), events.clone()).await {
         Ok(handle) => handle,
@@ -336,6 +396,31 @@ pub async fn collab_host_publish_live(
         host.handle.publish_live(payload);
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn collab_host_publish_presence(
+    state: State<'_, CollabState>,
+    payload: Value,
+) -> Result<(), String> {
+    if let Some(host) = state.lock().await.host.as_ref() {
+        host.handle.publish_presence(payload);
+    }
+    Ok(())
+}
+
+/// Tell one peer what became of one of its edits.
+#[tauri::command]
+pub async fn collab_host_send_op_result(
+    state: State<'_, CollabState>,
+    conn_id: String,
+    payload: Value,
+) -> Result<bool, String> {
+    let rt = state.lock().await;
+    Ok(rt
+        .host
+        .as_ref()
+        .is_some_and(|h| h.handle.send_op_result(&conn_id, payload)))
 }
 
 /// Send co-host admin state (approvals, devices) to one co-host peer.
@@ -511,6 +596,7 @@ pub async fn collab_join(
         old.leave();
     }
     let device_id = machine_uid::get().map_err(|e| e.to_string())?;
+    let media = transfers(&app, &mut rt)?;
     rt.client = Some(client::connect(
         addr,
         pin,
@@ -522,6 +608,7 @@ pub async fn collab_join(
             join_code,
         },
         Arc::new(ClientEmitter(app)),
+        media,
     ));
     Ok(())
 }
@@ -532,6 +619,378 @@ pub async fn collab_send_admin(state: State<'_, CollabState>, action: Value) -> 
     let rt = state.lock().await;
     let client = rt.client.as_ref().ok_or("Not in a session")?;
     client.send_admin(action);
+    Ok(())
+}
+
+/// Send a schedule edit to the host.
+#[tauri::command]
+pub async fn collab_send_op(state: State<'_, CollabState>, payload: Value) -> Result<(), String> {
+    let rt = state.lock().await;
+    let client = rt.client.as_ref().ok_or("Not in a session")?;
+    client.send_op(payload);
+    Ok(())
+}
+
+/// Tell the host what this collaborator is viewing and editing.
+#[tauri::command]
+pub async fn collab_send_presence(
+    state: State<'_, CollabState>,
+    payload: Value,
+) -> Result<(), String> {
+    let rt = state.lock().await;
+    let client = rt.client.as_ref().ok_or("Not in a session")?;
+    client.send_presence(payload);
+    Ok(())
+}
+
+/// Ask the host to put something on its output.
+#[tauri::command]
+pub async fn collab_send_live(state: State<'_, CollabState>, payload: Value) -> Result<(), String> {
+    let rt = state.lock().await;
+    let client = rt.client.as_ref().ok_or("Not in a session")?;
+    client.send_live(payload);
+    Ok(())
+}
+
+/// Send a file-transfer message to a collaborator (`conn_id`), or to the host
+/// when `conn_id` is null. False when there's no such peer.
+fn send_file(rt: &CollabRuntime, conn_id: Option<&str>, msg: FileMsg) -> bool {
+    match conn_id {
+        Some(conn_id) => rt
+            .host
+            .as_ref()
+            .is_some_and(|h| h.handle.send_file(conn_id, msg)),
+        None => rt.client.as_ref().is_some_and(|c| {
+            c.send_file(msg);
+            true
+        }),
+    }
+}
+
+/// Media sync: ask a peer for the file it knows as `key`.
+#[tauri::command]
+pub async fn collab_file_request(
+    state: State<'_, CollabState>,
+    conn_id: Option<String>,
+    transfer_id: String,
+    key: Value,
+) -> Result<bool, String> {
+    let rt = state.lock().await;
+    Ok(send_file(
+        &rt,
+        conn_id.as_deref(),
+        FileMsg::Request { transfer_id, key },
+    ))
+}
+
+/// Media sync: serve a local file the peer asked for. The app picked `path`
+/// from its own library; it never comes from the peer. Hashing runs off the
+/// runtime, without holding the collaboration lock.
+#[tauri::command]
+pub async fn collab_file_serve(
+    app: AppHandle,
+    state: State<'_, CollabState>,
+    conn_id: Option<String>,
+    transfer_id: String,
+    path: String,
+) -> Result<bool, String> {
+    let media = transfers(&app, &mut *state.lock().await)?;
+    let tid = transfer_id.clone();
+    let msg = tauri::async_runtime::spawn_blocking(move || {
+        media
+            .serve(&tid, std::path::Path::new(&path))
+            .unwrap_or(FileMsg::Unavailable {
+                transfer_id: tid,
+                reason: "read-failed".into(),
+            })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let rt = state.lock().await;
+    Ok(send_file(&rt, conn_id.as_deref(), msg))
+}
+
+/// Media sync: refuse a request (unknown file, not shared…).
+#[tauri::command]
+pub async fn collab_file_deny(
+    state: State<'_, CollabState>,
+    conn_id: Option<String>,
+    transfer_id: String,
+    reason: String,
+) -> Result<bool, String> {
+    let rt = state.lock().await;
+    Ok(send_file(
+        &rt,
+        conn_id.as_deref(),
+        FileMsg::Unavailable {
+            transfer_id,
+            reason,
+        },
+    ))
+}
+
+/// Media sync: accept an offer and start (or resume) pulling. Resolves with
+/// the local path straight away when the file is already here.
+#[tauri::command]
+pub async fn collab_file_accept(
+    app: AppHandle,
+    state: State<'_, CollabState>,
+    conn_id: Option<String>,
+    transfer_id: String,
+    hash: String,
+    size: u64,
+    ext: String,
+) -> Result<Option<String>, String> {
+    let media = transfers(&app, &mut *state.lock().await)?;
+    let accepted =
+        tauri::async_runtime::spawn_blocking(move || media.accept(&transfer_id, &hash, size, &ext))
+            .await
+            .map_err(|e| e.to_string())??;
+    match accepted {
+        Accepted::AlreadyHave(path) => Ok(Some(path.to_string_lossy().into_owned())),
+        Accepted::Pull(pull) => {
+            let rt = state.lock().await;
+            if send_file(&rt, conn_id.as_deref(), pull) {
+                Ok(None)
+            } else {
+                Err("The peer is no longer connected".into())
+            }
+        }
+    }
+}
+
+/// Media sync: stop a transfer (its partial file stays, to resume later).
+#[tauri::command]
+pub async fn collab_file_cancel(
+    app: AppHandle,
+    state: State<'_, CollabState>,
+    transfer_id: String,
+) -> Result<(), String> {
+    transfers(&app, &mut *state.lock().await)?.cancel(&transfer_id);
+    Ok(())
+}
+
+/// Media sync: which of these local files exist (a media item or slide may
+/// already resolve on this machine, e.g. a shared network drive).
+#[tauri::command]
+pub async fn collab_paths_exist(paths: Vec<String>) -> Vec<bool> {
+    tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .iter()
+            .map(|p| std::path::Path::new(p).is_file())
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// One media file in the host's shared folder.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedFile {
+    /// Relative to the folder, `/`-separated: the file's id in the catalog.
+    rel: String,
+    /// Absolute path on this machine (never sent to collaborators).
+    path: String,
+    name: String,
+    size: u64,
+    media_type: &'static str,
+    modified_ms: u64,
+}
+
+/// How deep and how many: a shared folder is for a service's media, not a
+/// whole drive.
+const SHARED_MAX_DEPTH: usize = 3;
+const SHARED_MAX_FILES: usize = 2000;
+
+fn list_shared(root: &std::path::Path) -> Vec<SharedFile> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if out.len() >= SHARED_MAX_FILES {
+                return out;
+            }
+            let path = entry.path();
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            if meta.is_dir() {
+                if depth + 1 < SHARED_MAX_DEPTH {
+                    stack.push((path, depth + 1));
+                }
+                continue;
+            }
+            let Some(media_type) = super::media::classify_media(&path) else {
+                continue;
+            };
+            let Ok(rel) = path.strip_prefix(root) else {
+                continue;
+            };
+            let rel = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            let modified_ms = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+            out.push(SharedFile {
+                rel,
+                path: path.to_string_lossy().into_owned(),
+                name,
+                size: meta.len(),
+                media_type,
+                modified_ms,
+            });
+        }
+    }
+    out
+}
+
+/// The media files in a shared folder (a few levels deep, capped).
+#[tauri::command]
+pub async fn collab_list_shared_folder(path: String) -> Result<Vec<SharedFile>, String> {
+    tauri::async_runtime::spawn_blocking(move || list_shared(std::path::Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// A file's size, or null when it isn't a readable file.
+#[tauri::command]
+pub async fn collab_file_size(path: String) -> Option<u64> {
+    std::fs::metadata(path)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+        .map(|m| m.len())
+}
+
+/// A file name safe to create in a folder: no separators or reserved
+/// characters, no leading dots, bounded length.
+fn safe_file_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || r#"<>:"/\|?*"#.contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim().trim_start_matches('.').trim();
+    let cleaned: String = cleaned.chars().take(150).collect();
+    if cleaned.is_empty() {
+        "file".into()
+    } else {
+        cleaned
+    }
+}
+
+/// Copy a received file into the shared folder under `name` (made safe and
+/// unique: "intro (2).mp4"). Resolves with the new path.
+#[tauri::command]
+pub async fn collab_save_to_shared_folder(
+    src: String,
+    folder: String,
+    name: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = std::path::Path::new(&folder);
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        let name = safe_file_name(&name);
+        let (stem, ext) = match name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+            _ => (name.clone(), String::new()),
+        };
+        let mut target = folder.join(&name);
+        let mut n = 2;
+        while target.exists() {
+            target = folder.join(format!("{stem} ({n}){ext}"));
+            n += 1;
+        }
+        std::fs::copy(&src, &target).map_err(|e| e.to_string())?;
+        Ok(target.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// What's in the host's shared folder, to every collaborator.
+#[tauri::command]
+pub async fn collab_host_publish_catalog(
+    state: State<'_, CollabState>,
+    payload: Value,
+) -> Result<(), String> {
+    if let Some(host) = state.lock().await.host.as_ref() {
+        host.handle.publish_catalog(payload);
+    }
+    Ok(())
+}
+
+/// Ask the host to accept a file into its shared folder.
+#[tauri::command]
+pub async fn collab_send_upload(
+    state: State<'_, CollabState>,
+    payload: Value,
+) -> Result<(), String> {
+    let rt = state.lock().await;
+    let client = rt.client.as_ref().ok_or("Not in a session")?;
+    client.send_upload(payload);
+    Ok(())
+}
+
+/// Ask the host for previews of files in its shared folder.
+#[tauri::command]
+pub async fn collab_send_thumbs(
+    state: State<'_, CollabState>,
+    payload: Value,
+) -> Result<(), String> {
+    let rt = state.lock().await;
+    let client = rt.client.as_ref().ok_or("Not in a session")?;
+    client.send_thumbs(payload);
+    Ok(())
+}
+
+/// A small JPEG preview of an image, as a data URL: what the host sends
+/// collaborators for its shared folder (JPEG keeps it to a few KB; PNG
+/// photos run far larger). Decoding runs off the async runtime.
+#[tauri::command]
+pub async fn collab_image_thumbnail(path: String, max_size: u32) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let img = image::open(&path).map_err(|e| e.to_string())?;
+        let thumb = img.thumbnail(max_size, max_size).to_rgb8();
+        let mut buf = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 70)
+            .encode_image(&thumb)
+            .map_err(|e| e.to_string())?;
+        Ok(format!(
+            "data:image/jpeg;base64,{}",
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &buf)
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The songs, presentations and themes the shared schedule needs.
+#[tauri::command]
+pub async fn collab_host_publish_resources(
+    state: State<'_, CollabState>,
+    payload: Value,
+) -> Result<(), String> {
+    if let Some(host) = state.lock().await.host.as_ref() {
+        host.handle.publish_resources(payload);
+    }
     Ok(())
 }
 
@@ -631,6 +1090,28 @@ pub async fn collab_network_check(state: State<'_, CollabState>) -> Result<Netwo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_file_names_stay_inside_the_folder() {
+        assert_eq!(safe_file_name("intro.mp4"), "intro.mp4");
+        assert_eq!(safe_file_name("../../evil.mp4"), "_.._evil.mp4");
+        assert_eq!(safe_file_name("C:\\Windows\\x.png"), "C__Windows_x.png");
+        assert_eq!(safe_file_name("..."), "file");
+        assert_eq!(safe_file_name(""), "file");
+    }
+
+    #[test]
+    fn lists_only_media_a_few_levels_deep() {
+        let root = std::env::temp_dir().join(format!("lumenlive-shared-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("a/b/c/d")).unwrap();
+        std::fs::write(root.join("intro.mp4"), b"x").unwrap();
+        std::fs::write(root.join("notes.txt"), b"x").unwrap();
+        std::fs::write(root.join("a/logo.png"), b"x").unwrap();
+        std::fs::write(root.join("a/b/c/d/deep.png"), b"x").unwrap();
+        let mut rels: Vec<String> = list_shared(&root).into_iter().map(|f| f.rel).collect();
+        rels.sort();
+        assert_eq!(rels, vec!["a/logo.png", "intro.mp4"]);
+    }
 
     #[test]
     fn parses_one_or_many_network_profiles() {

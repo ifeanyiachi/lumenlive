@@ -113,12 +113,14 @@ export async function loadLegacySlidePresentations(): Promise<
 /** Persist the current presentations, swallowing errors like the store always has. */
 export async function savePresentations(
   presentations: Presentation[]
-): Promise<void> {
+): Promise<boolean> {
   try {
     const store = await getPresentationStore()
     await store.set("presentations", presentations)
     await store.save()
+    return true
   } catch {
     console.warn("[presentations] Failed to persist presentations")
+    return false
   }
 }

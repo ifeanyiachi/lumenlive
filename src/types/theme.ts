@@ -15,8 +15,15 @@ import type { SlideBackground, SlideElement, SlideTransition } from "./slide"
  * builder, the type-specific properties panel, and how content flows in at
  * go-live. There is intentionally no "general" type.
  */
-export type ThemeType =
-  "scripture" | "song" | "countdown" | "sermon" | "overlay" | "announcement"
+export type ThemeType = "scripture" | "song" | "countdown" | "overlay"
+
+/**
+ * Theme types that existed but were retired: nothing could put them on screen
+ * except a slide deck, so they duplicated Slides. Saved themes of these types
+ * are converted into decks on load (`lib/theme/migrate/retired`) and are never
+ * created again. Kept only so old persisted records can still be recognised.
+ */
+export type RetiredThemeType = "sermon" | "announcement"
 
 /**
  * A styled single-slide template of a given {@link ThemeType}. Its
@@ -41,3 +48,10 @@ export interface Theme {
   elements: SlideElement[]
   transition?: SlideTransition
 }
+
+/**
+ * A theme record as read from disk: a live {@link Theme}, or one of a
+ * {@link RetiredThemeType} still awaiting conversion into a deck.
+ */
+export type StoredTheme =
+  Theme | (Omit<Theme, "type"> & { type: RetiredThemeType })

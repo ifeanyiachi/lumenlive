@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
 import type { LiveWeb } from "@/stores/broadcast-store"
 import { useBroadcastStore } from "@/stores"
@@ -10,6 +10,13 @@ import {
   relativeSeekTarget,
 } from "@/lib/live-output/markers"
 import { formatClock, isAtLiveEdge } from "@/lib/live-output/transport"
+import {
+  followYouTubeClock,
+  snapYouTubeClock,
+  YT_PLAYING,
+} from "@/lib/live-output/playback-sync"
+import { useMonitorSync } from "@/hooks/use-monitor-sync"
+import { MonitorSyncButton } from "@/components/panels/monitor-sync-button"
 import { useTranslation } from "react-i18next"
 
 /**
@@ -31,8 +38,16 @@ export function PreviewWebMonitor({
     () => `yt-preview-${web.videoId ?? "web"}`,
     [web.videoId]
   )
-  const { state, loadVideo, pause, play, seekTo, toggleMute, togglePlay } =
-    useYouTubePlayer(containerId)
+  const {
+    state,
+    loadVideo,
+    getPlayer,
+    pause,
+    play,
+    seekTo,
+    toggleMute,
+    togglePlay,
+  } = useYouTubePlayer(containerId)
   const { currentTime, duration, isReady, isMuted } = state
   const [dragCurrent, setDragCurrent] = useState<number | null>(null)
   const position = dragCurrent ?? currentTime
@@ -55,28 +70,35 @@ export function PreviewWebMonitor({
 
   // Go Live hands playback to the output window. Stop the off-air preview as
   // soon as it becomes live, then follow the output's confirmed play state and
-  // position so the three visible surfaces share one clock.
+  // projected position so the visible surfaces share one clock. Runs once per
+  // echo only — never on this player's own position poll, which would compare a
+  // fresh local time against an ageing echo and seek backwards every tick.
+  const lastSeekAtRef = useRef(Number.NEGATIVE_INFINITY)
   useEffect(() => {
     if (!isYouTube || !isReady || !isLiveWeb) return
+    const player = getPlayer()
+    if (!player) return
     if (webTransport?.playing) {
-      if (Math.abs(currentTime - webTransport.position) > 0.1) {
-        seekTo(webTransport.position)
-      }
-      if (!state.isPlaying) play()
+      lastSeekAtRef.current = followYouTubeClock(
+        player,
+        webTransport,
+        Date.now(),
+        lastSeekAtRef.current
+      )
+      if (player.getPlayerState() !== YT_PLAYING) play()
     } else {
       pause()
     }
-  }, [
-    isYouTube,
-    isReady,
-    isLiveWeb,
-    webTransport,
-    currentTime,
-    state.isPlaying,
-    pause,
-    play,
-    seekTo,
-  ])
+  }, [isYouTube, isReady, isLiveWeb, webTransport, getPlayer, pause, play])
+
+  // Sync button (here or in the Live display): snap to the output now. Only
+  // while this video is the one on air — otherwise the echo is another item's.
+  useMonitorSync(() => {
+    const player = getPlayer()
+    const out = useBroadcastStore.getState().webTransport
+    if (!player || !out || !isReady || !isLiveWeb) return
+    lastSeekAtRef.current = snapYouTubeClock(player, out, Date.now())
+  })
 
   useEffect(() => {
     if (!isReady || isMuted === !monitorAudio) return
@@ -221,6 +243,7 @@ export function PreviewWebMonitor({
           >
             +
           </button>
+          {isLiveWeb && <MonitorSyncButton size="sm" disabled={!isReady} />}
           <span className="shrink-0 text-[0.625rem] text-foreground/80 tabular-nums">
             {formatClock(position)} /{" "}
             {isLive ? t("webPreview.live") : formatClock(duration)}

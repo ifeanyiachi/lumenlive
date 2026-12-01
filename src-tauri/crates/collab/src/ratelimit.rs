@@ -1,4 +1,5 @@
-//! Join-code brute-force protection, per remote IP.
+//! Join-code brute-force protection, per remote IP, and a message budget per
+//! connection.
 //!
 //! A six-digit code is only safe if guessing is slow. After
 //! [`MAX_FAILURES`] wrong codes within [`WINDOW`], that address is locked out
@@ -64,6 +65,56 @@ impl RateLimiter {
     }
 }
 
+/// How many edit/presence messages a peer may send in one burst, and how
+/// fast that allowance refills. People editing a schedule send a few per
+/// second at most (gestures are coalesced client-side); this only stops a
+/// broken or hostile client from flooding the host app.
+pub const MESSAGE_BURST: f64 = 60.0;
+pub const MESSAGES_PER_SECOND: f64 = 20.0;
+
+/// File-transfer pulls: each asks for one chunk (256 KiB), so this caps what
+/// one peer can make the host read from disk at ~50 MiB/s.
+pub const PULL_BURST: f64 = 200.0;
+pub const PULLS_PER_SECOND: f64 = 200.0;
+
+/// A token bucket for one connection's messages of one kind.
+#[derive(Debug, Clone, Copy)]
+pub struct MessageBudget {
+    tokens: f64,
+    last: Instant,
+    burst: f64,
+    rate: f64,
+}
+
+impl MessageBudget {
+    /// The budget for edits and presence.
+    pub fn new(now: Instant) -> Self {
+        Self::with_rate(now, MESSAGE_BURST, MESSAGES_PER_SECOND)
+    }
+
+    pub fn with_rate(now: Instant, burst: f64, rate: f64) -> Self {
+        Self {
+            tokens: burst,
+            last: now,
+            burst,
+            rate,
+        }
+    }
+
+    /// Spend one message; `false` means drop it.
+    pub fn take(&mut self, now: Instant) -> bool {
+        let elapsed = now.saturating_duration_since(self.last).as_secs_f64();
+        self.last = now;
+        self.tokens = (self.tokens + elapsed * self.rate).min(self.burst);
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /// Compare join codes without an early exit, so response timing doesn't
 /// reveal how many leading digits were right.
 pub fn codes_match(presented: &str, expected: &str) -> bool {
@@ -115,6 +166,30 @@ mod tests {
         rl.record_success(OTHER);
         rl.record_failure(OTHER, t0);
         assert!(!rl.is_locked(OTHER, t0));
+    }
+
+    #[test]
+    fn message_budget_allows_a_burst_then_refills() {
+        let t0 = Instant::now();
+        let mut budget = MessageBudget::new(t0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let burst = MESSAGE_BURST as usize;
+        for i in 0..burst {
+            assert!(budget.take(t0), "message {i}");
+        }
+        assert!(!budget.take(t0), "burst spent");
+        // A quarter second refills five messages at 20/s.
+        let later = t0 + Duration::from_millis(250);
+        for _ in 0..5 {
+            assert!(budget.take(later));
+        }
+        assert!(!budget.take(later));
+        // Never refills beyond the burst.
+        let much_later = t0 + Duration::from_secs(3600);
+        for _ in 0..burst {
+            assert!(budget.take(much_later));
+        }
+        assert!(!budget.take(much_later));
     }
 
     #[test]

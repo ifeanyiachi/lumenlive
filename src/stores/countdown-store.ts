@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import { withDisplayText } from "@/lib/countdown/display-text"
 import { load, type Store } from "@tauri-apps/plugin-store"
 import type { CountdownTimer, ActiveCountdown } from "@/types/alert"
 import { DEFAULT_COUNTDOWN } from "@/types/alert"
@@ -7,6 +8,7 @@ import {
   computeRemainingSeconds,
   resolveTargetEpoch,
 } from "@/lib/countdown/timer"
+import * as lifecycle from "@/lib/countdown/lifecycle"
 import { resolveCountdownTheme } from "@/lib/theme/resolve"
 import {
   broadcastOutputEvent,
@@ -34,10 +36,18 @@ interface CountdownState {
   updateTimer: (id: string, updates: Partial<CountdownTimer>) => void
   deleteTimer: (id: string) => void
 
-  startCountdown: (timerId: string) => void
+  /**
+   * Start a run of `timerId`. `durationSeconds` overrides the saved length for
+   * this run only (the popover's quick-start buttons reuse the built-in timer's
+   * look at 1/3/5/10 minutes) and makes it a duration run even when the timer
+   * itself counts to a clock time.
+   */
+  startCountdown: (timerId: string, durationSeconds?: number) => void
   pauseCountdown: (countdownId: string) => void
   resumeCountdown: (countdownId: string) => void
   adjustCountdown: (countdownId: string, deltaSeconds: number) => void
+  /** Reset a run to its starting length (clock: its original target), running. */
+  restartCountdown: (countdownId: string) => void
   dismissCountdown: (countdownId: string) => void
   dismissAll: () => void
   resyncOutputs: () => void
@@ -68,19 +78,24 @@ export const useCountdownStore = create<CountdownState>((set, get) => ({
   deleteTimer: (id) =>
     set((s) => ({ timers: s.timers.filter((t) => t.id !== id) })),
 
-  startCountdown: (timerId) => {
+  startCountdown: (timerId, durationOverride) => {
     const timer = get().timers.find((t) => t.id === timerId)
     if (!timer) return
 
     const now = Date.now()
+    // An explicit length always means a duration run, even if the timer it
+    // borrows its look from is a clock timer.
+    const mode = durationOverride != null ? "duration" : timer.mode
+    const durationSeconds = durationOverride ?? timer.durationSeconds
     const countdown: ActiveCountdown = {
       id: crypto.randomUUID(),
       timerId,
-      mode: timer.mode,
+      mode,
       startedAt: now,
-      durationSeconds: timer.durationSeconds,
+      durationSeconds,
+      initialDurationSeconds: durationSeconds,
       targetEpochMs:
-        timer.mode === "clock" && timer.targetTime
+        mode === "clock" && timer.targetTime
           ? (resolveTargetEpoch(timer.targetTime, now) ?? undefined)
           : undefined,
       state: "running",
@@ -176,6 +191,23 @@ export const useCountdownStore = create<CountdownState>((set, get) => ({
     if (updated && timer) emitUpdate(updated, timer)
   },
 
+  restartCountdown: (countdownId) => {
+    const now = Date.now()
+    const { timers } = get()
+    let updated: ActiveCountdown | undefined
+    set((s) => ({
+      activeCountdowns: s.activeCountdowns.map((c) => {
+        if (c.id !== countdownId) return c
+        const timer = timers.find((t) => t.id === c.timerId)
+        if (!timer) return c
+        updated = lifecycle.restartedCountdown(c, timer, now)
+        return updated
+      }),
+    }))
+    const timer = updated && timers.find((t) => t.id === updated!.timerId)
+    if (updated && timer) emitUpdate(updated, timer)
+  },
+
   dismissCountdown: (countdownId) => {
     const interval = countdownIntervals.get(countdownId)
     if (interval) {
@@ -267,7 +299,7 @@ export function hydrateCountdownTimers(): Promise<void> {
       const timers = (await store.get("timers")) as CountdownTimer[] | undefined
 
       if (timers && Array.isArray(timers) && timers.length > 0) {
-        useCountdownStore.setState({ timers })
+        useCountdownStore.setState({ timers: timers.map(withDisplayText) })
       }
 
       useCountdownStore.subscribe((state, prevState) => {

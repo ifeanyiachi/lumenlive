@@ -53,6 +53,7 @@ import type {
   MediaLayerState,
 } from "@/types/broadcast"
 import type { Slide, SlideTransitionType } from "@/types/slide"
+import { createVideoUsage, type VideoUsage } from "@/lib/slide-renderer/videos"
 import type { Theme } from "@/types/theme"
 import type {
   AlertTemplate,
@@ -114,7 +115,7 @@ export function useOutputRuntime() {
   const mediaKindRef = useRef<"image" | "video" | "audio" | null>(null)
   const mediaFitRef = useRef<MediaFitConfig>(DEFAULT_MEDIA_FIT)
   const activeAlerts = useRef<
-    { alert: ActiveAlert; template: AlertTemplate }[]
+    { alert: ActiveAlert; template: AlertTemplate; theme?: Theme }[]
   >([])
   const activeCountdowns = useRef<
     {
@@ -131,6 +132,9 @@ export function useOutputRuntime() {
   const mediaLayerVideoRef = useRef<HTMLVideoElement | null>(null)
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map())
   const videoCacheRef = useRef<Map<string, HTMLVideoElement>>(new Map())
+  // Which cached videos the slide, base backdrop and overlays each need, so one
+  // owner's change pauses only videos no other owner is drawing.
+  const videoUsageRef = useRef<VideoUsage>(createVideoUsage())
   const prevCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const transitionRef = useRef<{
     type: SlideTransitionType
@@ -519,6 +523,7 @@ export function useOutputRuntime() {
       mediaLayerVideoRef,
       imageCacheRef,
       videoCacheRef,
+      videoUsageRef,
       prevCanvasRef,
       transitionRef,
       ndiConfigRef,

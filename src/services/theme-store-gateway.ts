@@ -1,5 +1,10 @@
 import { load, type Store } from "@tauri-apps/plugin-store"
-import type { Theme, ThemeType } from "@/types/theme"
+import type {
+  RetiredThemeType,
+  StoredTheme,
+  Theme,
+  ThemeType,
+} from "@/types/theme"
 
 /**
  * Tauri plugin-store gateway for the type-first theme model (themeredo.md,
@@ -16,12 +21,16 @@ import type { Theme, ThemeType } from "@/types/theme"
 const THEMES_FILE = "themes.json"
 const CUSTOM_THEMES_KEY = "customThemes"
 
-const THEME_TYPES: readonly ThemeType[] = [
+/**
+ * Every type a persisted record may carry: the live types plus the retired ones,
+ * which are still loaded so they can be converted into decks rather than lost.
+ */
+const STORED_THEME_TYPES: readonly (ThemeType | RetiredThemeType)[] = [
   "scripture",
   "song",
   "countdown",
-  "sermon",
   "overlay",
+  "sermon",
   "announcement",
 ]
 
@@ -39,14 +48,14 @@ async function getThemeStore(): Promise<Store> {
  * renderer rely on, so a single truncated / hand-edited / foreign record can be
  * dropped rather than taking the whole library down.
  */
-function isStructurallyValidTheme(value: unknown): value is Theme {
+function isStructurallyValidTheme(value: unknown): value is StoredTheme {
   if (!value || typeof value !== "object") return false
   const t = value as Record<string, unknown>
   return (
     typeof t.id === "string" &&
     typeof t.name === "string" &&
     typeof t.type === "string" &&
-    THEME_TYPES.includes(t.type as ThemeType) &&
+    STORED_THEME_TYPES.includes(t.type as ThemeType) &&
     typeof t.background === "object" &&
     t.background !== null &&
     Array.isArray(t.elements) &&
@@ -54,8 +63,12 @@ function isStructurallyValidTheme(value: unknown): value is Theme {
   )
 }
 
-/** Load persisted custom themes, or `null` when there are none. */
-export async function loadStoredThemes(): Promise<Theme[] | null> {
+/**
+ * Load persisted custom themes, or `null` when there are none. Records of a
+ * retired type are included — the caller converts them (see
+ * `lib/theme/migrate/retired`).
+ */
+export async function loadStoredThemes(): Promise<StoredTheme[] | null> {
   const store = await getThemeStore()
   const raw = await store.get(CUSTOM_THEMES_KEY)
   if (!Array.isArray(raw) || raw.length === 0) return null
@@ -72,13 +85,18 @@ export async function loadStoredThemes(): Promise<Theme[] | null> {
   return valid.map((t) => ({ ...t, builtin: false }))
 }
 
-/** Persist the current custom themes, swallowing errors by convention. */
-export async function saveThemes(themes: Theme[]): Promise<void> {
+/**
+ * Persist the current custom themes, swallowing errors by convention. Resolves
+ * `true` when the write landed.
+ */
+export async function saveThemes(themes: Theme[]): Promise<boolean> {
   try {
     const store = await getThemeStore()
     await store.set(CUSTOM_THEMES_KEY, themes)
     await store.save()
+    return true
   } catch {
     console.warn("[themes] Failed to persist custom themes")
+    return false
   }
 }

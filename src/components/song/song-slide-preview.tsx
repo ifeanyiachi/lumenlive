@@ -1,6 +1,10 @@
 import { memo, useEffect, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { renderSlide, slideHasAnimatedBackground } from "@/lib/slide-renderer"
+import {
+  ensureSlideVideoFrames,
+  getSlideVideoFrameCache,
+} from "@/lib/slide-video-frame-cache"
 import { getSlideImageCache } from "@/lib/slide-image-cache"
 import {
   generateSlidesFromSong,
@@ -34,11 +38,13 @@ const SlideThumb = memo(function SlideThumb({ slide }: { slide: Slide }) {
         canvas.width,
         canvas.height,
         getSlideImageCache(),
-        undefined,
+        getSlideVideoFrameCache(),
         {
           frameTime: performance.now(),
         }
       )
+    // A song theme's video background/element shows its first frame.
+    ensureSlideVideoFrames(slide, paint)
 
     // Animated backgrounds need a persistent loop to actually move; static
     // slides draw once.

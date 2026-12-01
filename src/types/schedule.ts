@@ -105,6 +105,12 @@ export type ContainBackground = "black" | "blur" | "color"
 export interface MediaScheduleItem extends ScheduleItemBase {
   type: "media"
   mediaAssetId: string
+  /**
+   * Collaboration: the file is in the host's shared folder at this path
+   * (relative to the folder). The host fills `cachedFilePath` with its own
+   * copy, so it plays without any transfer.
+   */
+  sharedFile?: string
   cachedFilePath?: string
   cachedMediaType?: "image" | "video" | "audio"
   duration?: number
@@ -216,7 +222,8 @@ export interface ServiceSchedule {
   excludedDeviceIds?: string[]
   /**
    * Collaboration: set on a schedule that came from a host's session.
-   * `following` while joined (read-only, kept in sync with the host);
+   * `following` while joined (owned by the host and kept in sync with it;
+   * local edits are sent to the host);
    * `copied` after leaving (a normal local copy, no longer synced).
    */
   collab?: ScheduleCollabOrigin

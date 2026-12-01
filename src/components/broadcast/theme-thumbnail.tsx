@@ -1,5 +1,9 @@
 import { useRef, useEffect, useMemo, useCallback, memo } from "react"
 import { renderSlide } from "@/lib/slide-renderer"
+import {
+  ensureSlideVideoFrames,
+  getSlideVideoFrameCache,
+} from "@/lib/slide-video-frame-cache"
 import { getSlideImageCache, ensureSlideImages } from "@/lib/slide-image-cache"
 import { themeToSlide } from "@/lib/theme/render"
 import type { Theme } from "@/types/theme"
@@ -37,7 +41,14 @@ export const ThemeThumbnail = memo(function ThemeThumbnail({
     if (!canvas) return
     const ctx = canvas.getContext("2d")
     if (!ctx) return
-    renderSlide(ctx, slide, canvas.width, canvas.height, getSlideImageCache())
+    renderSlide(
+      ctx,
+      slide,
+      canvas.width,
+      canvas.height,
+      getSlideImageCache(),
+      getSlideVideoFrameCache()
+    )
   }, [slide])
 
   useEffect(() => {
@@ -51,6 +62,8 @@ export const ThemeThumbnail = memo(function ThemeThumbnail({
         ensureSlideImages(el.imageUrl, draw)
       }
     }
+    // A video background/element shows its first frame.
+    ensureSlideVideoFrames(slide, draw)
   }, [draw, slide])
 
   return (

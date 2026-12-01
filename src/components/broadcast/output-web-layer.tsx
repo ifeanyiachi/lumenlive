@@ -20,6 +20,7 @@ import {
   emitWebProgress,
 } from "@/services/broadcast-content-gateway"
 import { CONTENT_COLORS } from "@/lib/content-colors"
+import { OUTPUT_ID } from "@/components/broadcast-output/runtime"
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -75,6 +76,11 @@ export function OutputWebLayer() {
   })
 
   const emitProgress = useCallback(() => {
+    // Only the primary output echoes its position (matching the media path in
+    // useMediaPlayback). Every output hosts its own independently-buffering
+    // player, so letting each echo made the operator monitors chase whichever
+    // output's clock arrived last.
+    if (OUTPUT_ID !== "main") return
     const player = playerRef.current
     const cfg = contentRef.current
     if (!player || !cfg || typeof player.getCurrentTime !== "function") return
@@ -87,6 +93,7 @@ export function OutputWebLayer() {
         playing: state === 1,
         isLive: cfg.isLive,
         liveEdge: cfg.isLive ? duration : 0,
+        sentAt: Date.now(),
       })
     } catch {
       // player may be mid-navigation

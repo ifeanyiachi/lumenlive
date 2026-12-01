@@ -628,10 +628,11 @@
       "dismiss": "Fermer",
       "theHost": "l'hôte",
       "joined": "Connecté à {{name}} en tant que {{role}}",
-      "following": "Vous suivez {{name}}",
+      "following": "Connecté à {{name}}",
       "status": {
         "connecting": "Connexion…",
-        "pending": "En attente de l'approbation de l'hôte…"
+        "pending": "En attente de l'approbation de l'hôte…",
+        "reconnecting": "Connexion à l'hôte perdue. Reconnexion…"
       }
     },
     "network": {
@@ -646,7 +647,12 @@
       "privateProfile": "Profil réseau Windows : Privé (les bénévoles peuvent se connecter).",
       "hostingAnnounced": "Hébergement sur le port {{port}}, visible sur le réseau.",
       "hostingHidden": "Hébergement sur le port {{port}}, non annoncé (les bénévoles ont besoin du code de connexion).",
-      "isolationTip": "Si les bénévoles ne peuvent toujours pas se connecter, le Wi-Fi isole peut-être les appareils (fréquent sur les réseaux invités). Utilisez le réseau du personnel ou un point d'accès depuis cet ordinateur."
+      "isolationTip": "Si les bénévoles ne peuvent toujours pas se connecter, le Wi-Fi isole peut-être les appareils (fréquent sur les réseaux invités). Utilisez le réseau du personnel ou un point d'accès depuis cet ordinateur.",
+      "registry": {
+        "off": "La recherche par équipe est désactivée. Connectez-vous et choisissez votre équipe pour que vos coéquipiers trouvent cette machine même sur les réseaux qui la masquent.",
+        "registered": "La recherche par équipe est active : les coéquipiers connectés à votre équipe peuvent trouver cette machine.",
+        "unavailable": "La recherche par équipe n'est pas disponible pour le moment. Les bénévoles peuvent toujours trouver cette machine sur le réseau ou avec le code de connexion."
+      }
     },
     "end": {
       "refused": {
@@ -686,6 +692,141 @@
       "button": "Collaborateurs de ce culte",
       "title": "Collaborateurs de ce culte",
       "description": "Désactivez un appareil pour l'écarter pendant ce culte. Il peut toujours rejoindre les autres cultes."
+    },
+    "presence": {
+      "editing": "{{name}} modifie cet élément",
+      "viewing": "{{name}} regarde cet élément",
+      "hostViewing": "{{name}} (hôte) regarde cet élément"
+    },
+    "lock": {
+      "heldBy": "{{name}} modifie cet élément. Vous pouvez le consulter, mais pas le modifier.",
+      "takeOver": "Prendre la main"
+    },
+    "edits": {
+      "request": "{{name}} veut {{change}}",
+      "anItem": "un élément",
+      "someone": "Quelqu'un",
+      "change": {
+        "appendItem": "ajouter « {{label}} »",
+        "insertItem": "ajouter « {{label}} »",
+        "removeItems_one": "retirer « {{label}} »",
+        "removeItems_other": "retirer {{count}} éléments",
+        "updateItem": "modifier « {{label}} »",
+        "moveItem": "déplacer « {{label}} »",
+        "renameSchedule": "renommer le culte en « {{label}} »",
+        "other": "modifier le programme"
+      },
+      "rejected": {
+        "not-allowed": "L'hôte n'autorise pas de modifications pour le moment.",
+        "not-shared": "L'hôte ne partage plus ce programme.",
+        "invalid": "Cette modification ne correspond plus au programme."
+      },
+      "undone": "Votre modification a été annulée. {{reason}}",
+      "requested": "Envoyé à l'hôte pour approbation.",
+      "approved": "L'hôte a approuvé votre modification.",
+      "declined": {
+        "declined": "L'hôte a refusé votre modification.",
+        "timed-out": "L'hôte n'a pas répondu à temps : votre modification n'a pas été appliquée."
+      }
+    },
+    "live": {
+      "summary": "{{category}} : {{label}}",
+      "visibility": {
+        "blackout": "Mettre l'écran au noir",
+        "clear": "Effacer l'écran",
+        "restore": "Réafficher l'écran"
+      },
+      "request": "{{name}} veut afficher : {{what}}",
+      "urgentPushed": "{{name}} a affiché (urgent) : {{what}}",
+      "undo": "Annuler",
+      "undoPush": "Annuler l'envoi de {{name}}",
+      "hosting_one": "Hôte · {{count}} bénévole",
+      "hosting_other": "Hôte · {{count}} bénévoles",
+      "notice": {
+        "applied": "Envoyé à l'écran.",
+        "appliedUrgent": "Envoyé à l'écran (urgent). L'hôte peut l'annuler.",
+        "requested": "En attente de l'approbation de l'hôte…",
+        "approved": "L'hôte l'a affiché.",
+        "denied": {
+          "not-allowed": "Vous ne pouvez pas afficher cela dans cette session.",
+          "unavailable": "Impossible de l'afficher : ce n'est plus dans le programme partagé.",
+          "declined": "L'hôte a refusé.",
+          "timed-out": "L'hôte n'a pas répondu à temps.",
+          "superseded": "Remplacé par votre demande plus récente.",
+          "syncing": "Ce fichier multimédia est encore en cours de copie vers l'hôte ; réessayez une fois terminé."
+        },
+        "blocked": {
+          "not-on-schedule": "Ajoutez-le d'abord au programme partagé, puis envoyez-le à l'écran.",
+          "host-owns-output": "Seul l'hôte allume et éteint la sortie."
+        }
+      }
+    },
+    "activity": {
+      "label": "Activité",
+      "description": "Ce que les bénévoles ont affiché pendant cette session.",
+      "empty": "Rien pour l'instant.",
+      "line": "{{name}} : {{what}}",
+      "by": "par {{name}}",
+      "outcome": {
+        "applied": "à l'écran",
+        "urgent": "envoyé (urgent)",
+        "approved": "approuvé",
+        "declined": "refusé",
+        "timed-out": "sans réponse",
+        "superseded": "remplacé",
+        "refused": "non autorisé",
+        "undone": "annulé"
+      }
+    },
+    "media": {
+      "hint": "Ce fichier multimédia est en cours de copie entre les machines de la session.",
+      "syncing": "Synchronisation {{percent}} %",
+      "state": {
+        "waiting": "En attente…",
+        "failed": "Échec de la synchronisation",
+        "too-large": "Trop volumineux",
+        "unavailable": "Indisponible"
+      },
+      "blockedSyncing": "« {{name}} » est encore en cours de copie sur cette machine ({{percent}} %). Il pourra être affiché une fois terminé.",
+      "blockedMissing": "« {{name}} » n'est pas sur cette machine : impossible de l'afficher.",
+      "limit": {
+        "title": "Plus gros fichier multimédia que les bénévoles peuvent envoyer",
+        "description": "Ce qu'un bénévole ajoute est copié sur cette machine avant de pouvoir être affiché. Les fichiers plus gros restent sur sa machine.",
+        "none": "Aucune limite",
+        "mb": "{{count}} Mo",
+        "gb": "{{count}} Go"
+      }
+    },
+    "files": {
+      "button": "Fichiers partagés de l'hôte",
+      "title": "Fichiers partagés : {{name}}",
+      "folder": "dossier de l'hôte",
+      "description": "Les fichiers que l'hôte partage avec cette session. Ajoutez-en un au programme — il est lu depuis la copie de l'hôte — ou envoyez un fichier à l'hôte.",
+      "search": "Rechercher des fichiers",
+      "send": "Envoyer un fichier",
+      "empty": "Aucun fichier multimédia dans le dossier partagé de l'hôte.",
+      "loading": "En attente de la liste des fichiers de l'hôte…",
+      "add": "Ajouter",
+      "added": "Ajouté",
+      "offer": "{{name}} veut envoyer « {{file}} » ({{size}}) dans votre dossier partagé",
+      "accept": "Accepter",
+      "sent": "« {{file}} » attend que l'hôte l'accepte.",
+      "done": "« {{file}} » est maintenant dans le dossier partagé de l'hôte.",
+      "declined": {
+        "declined": "L'hôte n'a pas accepté « {{file}} ».",
+        "not-allowed": "Vous ne pouvez pas envoyer de fichiers à l'hôte dans cette session.",
+        "too-large": "« {{file}} » est plus volumineux que ce que l'hôte accepte.",
+        "failed": "Impossible d'envoyer « {{file}} ».",
+        "disconnected": "« {{file}} » n'a pas été envoyé : la connexion a été perdue."
+      },
+      "hostTitle": "Dossier partagé",
+      "hostDescription": "Les bénévoles peuvent parcourir ce dossier, ajouter ses fichiers au programme et y envoyer des fichiers (vous approuvez chacun). Rien en dehors n'est partagé.",
+      "default": "médiathèque",
+      "count_one": "{{count}} fichier multimédia",
+      "count_other": "{{count}} fichiers multimédias",
+      "change": "Choisir un dossier…",
+      "useLibrary": "Utiliser la médiathèque",
+      "open": "Ouvrir le dossier"
     }
   }
 }

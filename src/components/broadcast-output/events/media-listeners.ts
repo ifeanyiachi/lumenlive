@@ -5,6 +5,7 @@
  * Moved verbatim from the output-window effect.
  */
 
+import { refreshVideoPlayback } from "../video-playback"
 import { safeFileSrc } from "@/lib/media/safe-file-src"
 import { nativeLoopEnabled } from "@/lib/media/loop-mode"
 import { toFitConfig } from "@/lib/broadcast-output/frame"
@@ -45,10 +46,10 @@ export function registerMediaListeners(
       }
       cancelAnimationFrame(rt.videoRafRef.current)
       renderLoop.deactivate("slideVideo")
-      for (const [, v] of rt.videoCacheRef.current) {
-        v.pause()
-      }
+      // The slide's videos stop; the base backdrop's and overlays' keep playing.
+      rt.videoUsageRef.current.set("slide", [])
       rt.activeMode.current = "media"
+      refreshVideoPlayback(rt)
       // Stop any theme animated-background loop left running by a prior slide.
       renderLoop.deactivate("themeAnim")
 

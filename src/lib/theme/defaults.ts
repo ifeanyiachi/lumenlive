@@ -26,9 +26,7 @@ export const DEFAULTABLE_THEME_TYPES = [
   "scripture",
   "song",
   "countdown",
-  "sermon",
   "overlay",
-  "announcement",
 ] as const satisfies readonly ThemeType[]
 
 /** Whether `type` carries an app-wide default that can be set from the library. */

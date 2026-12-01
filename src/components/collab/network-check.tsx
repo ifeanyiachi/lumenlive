@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { useCollabSessionStore } from "@/stores/collab-session-store"
+
 import { Button } from "@/components/ui/button"
 import { networkCheck } from "@/services/collab-gateway"
 import type { NetworkCheck as NetworkCheckResult } from "@/types/collab-session"
@@ -13,6 +15,7 @@ import type { NetworkCheck as NetworkCheckResult } from "@/types/collab-session"
  */
 export function NetworkCheck() {
   const { t } = useTranslation("settings")
+  const registry = useCollabSessionStore((s) => s.host?.registry ?? null)
   const [result, setResult] = useState<NetworkCheckResult | null>(null)
   const [running, setRunning] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -98,6 +101,11 @@ export function NetworkCheck() {
                 : t("collaboration.network.hostingHidden", {
                     port: result.hostingPort,
                   })}
+            </li>
+          )}
+          {registry !== null && (
+            <li className="text-foreground">
+              {t(`collaboration.network.registry.${registry}`)}
             </li>
           )}
           <li className="text-muted-foreground">

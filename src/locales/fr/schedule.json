@@ -8,7 +8,9 @@
     "delete": "Supprimer le programme",
     "all": "Tout",
     "aiVerses": "Versets IA",
-    "songs": "Chants"
+    "songs": "Chants",
+    "undo": "Annuler ma dernière modification",
+    "redo": "Rétablir"
   },
   "actions": {
     "present": "Présenter",

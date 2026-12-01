@@ -5,8 +5,10 @@
 //! what must never be left to a webview — protocol version, join code (rate
 //! limited), licence signature — then hands the join request to the host app,
 //! which applies the collaboration policy and answers with
-//! [`HostHandle::resolve`]. Schedules and live state are opaque JSON from the
-//! host app; the latest of each is cached so a new joiner gets them at once.
+//! [`HostHandle::resolve`]. Schedules, live state and presence are opaque JSON
+//! from the host app; the latest of each is cached so a new joiner gets them
+//! at once. Collaborators' edits and presence are relayed to the host app
+//! only from accepted peers, within a per-connection message budget.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -24,8 +26,9 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::error::CollabError;
 use crate::protocol::{ClientMsg, HostMsg, RefusalReason, PROTOCOL_VERSION};
-use crate::ratelimit::{codes_match, RateLimiter};
+use crate::ratelimit::{codes_match, MessageBudget, RateLimiter, PULLS_PER_SECOND, PULL_BURST};
 use crate::tls::HostIdentity;
+use crate::transfer::{FileEvent, FileMsg, Transfers};
 use crate::ws_config;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -73,6 +76,23 @@ pub trait HostEvents: Send + Sync + 'static {
     /// An accepted peer asked to manage the session. Relayed as-is: the host
     /// app decides whether that peer may do it.
     fn peer_action(&self, conn_id: &str, device_id: &str, action: Value);
+    /// An accepted peer sent a schedule edit, a presence update or a go-live
+    /// request. Relayed
+    /// as-is: the host app validates it and applies its own rules.
+    fn peer_message(&self, conn_id: &str, device_id: &str, kind: PeerMessageKind, payload: Value);
+    /// Media sync with an accepted peer (see `transfer`).
+    fn file_event(&self, conn_id: &str, event: FileEvent);
+}
+
+/// What an accepted peer's relayed message is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PeerMessageKind {
+    Op,
+    Presence,
+    Live,
+    Upload,
+    Thumbs,
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +113,8 @@ pub struct HostConfig {
     pub identity: HostIdentity,
     pub verify_licence: LicenceVerifier,
     pub max_peers: usize,
+    /// Media sync, shared with the app's commands.
+    pub transfers: Arc<Transfers>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -134,6 +156,9 @@ struct State {
     seq: u64,
     snapshot: Option<Arc<str>>,
     live: Option<Arc<str>>,
+    presence: Option<Arc<str>>,
+    resources: Option<Arc<str>>,
+    catalog: Option<Arc<str>>,
 }
 
 struct Shared {
@@ -175,8 +200,13 @@ impl HostHandle {
     pub fn resolve(&self, conn_id: &str, decision: JoinDecision) -> bool {
         let mut state = self.shared.state();
         let session_name = state.session_name.clone();
-        let snapshot = state.snapshot.clone();
-        let live = state.live.clone();
+        let cached = [
+            state.snapshot.clone(),
+            state.live.clone(),
+            state.presence.clone(),
+            state.resources.clone(),
+            state.catalog.clone(),
+        ];
         let Some(peer) = state.peers.get_mut(conn_id) else {
             return false;
         };
@@ -189,7 +219,7 @@ impl HostHandle {
                     session_name,
                     role,
                 })));
-                for text in [snapshot, live].into_iter().flatten() {
+                for text in cached.into_iter().flatten() {
                     let _ = peer.tx.send(Outgoing::Text(text));
                 }
             }
@@ -239,8 +269,51 @@ impl HostHandle {
         state.live = Some(text);
     }
 
-    /// Send co-host admin state to one accepted peer.
-    pub fn send_admin(&self, conn_id: &str, payload: Value) -> bool {
+    /// Replace the presence state (who's here, edit locks, editing rules) and
+    /// send it to every accepted peer.
+    pub fn publish_presence(&self, payload: Value) {
+        let mut state = self.shared.state();
+        state.seq += 1;
+        let text = encode(&HostMsg::Presence {
+            seq: state.seq,
+            payload,
+        });
+        Self::broadcast(&state, &text);
+        state.presence = Some(text);
+    }
+
+    /// Replace the resources the shared schedule needs and send them to every
+    /// accepted peer.
+    pub fn publish_resources(&self, payload: Value) {
+        let mut state = self.shared.state();
+        state.seq += 1;
+        let text = encode(&HostMsg::Resources {
+            seq: state.seq,
+            payload,
+        });
+        Self::broadcast(&state, &text);
+        state.resources = Some(text);
+    }
+
+    /// Replace the shared-folder catalog and send it to every accepted peer.
+    pub fn publish_catalog(&self, payload: Value) {
+        let mut state = self.shared.state();
+        state.seq += 1;
+        let text = encode(&HostMsg::Catalog {
+            seq: state.seq,
+            payload,
+        });
+        Self::broadcast(&state, &text);
+        state.catalog = Some(text);
+    }
+
+    /// Send a file-transfer message to one accepted peer.
+    pub fn send_file(&self, conn_id: &str, msg: FileMsg) -> bool {
+        self.send_to_accepted(conn_id, &HostMsg::File { msg })
+    }
+
+    /// Send a message to one accepted peer; `false` if it isn't one.
+    fn send_to_accepted(&self, conn_id: &str, msg: &HostMsg) -> bool {
         let state = self.shared.state();
         let Some(peer) = state.peers.get(conn_id) else {
             return false;
@@ -248,10 +321,18 @@ impl HostHandle {
         if peer.info.status != PeerStatus::Accepted {
             return false;
         }
-        let _ = peer
-            .tx
-            .send(Outgoing::Text(encode(&HostMsg::Admin { payload })));
+        let _ = peer.tx.send(Outgoing::Text(encode(msg)));
         true
+    }
+
+    /// Send co-host admin state to one accepted peer.
+    pub fn send_admin(&self, conn_id: &str, payload: Value) -> bool {
+        self.send_to_accepted(conn_id, &HostMsg::Admin { payload })
+    }
+
+    /// Tell one accepted peer what became of one of its edits.
+    pub fn send_op_result(&self, conn_id: &str, payload: Value) -> bool {
+        self.send_to_accepted(conn_id, &HostMsg::OpResult { payload })
     }
 
     pub fn set_role(&self, conn_id: &str, role: &str) -> bool {
@@ -337,6 +418,9 @@ pub async fn start_host(
             seq: 0,
             snapshot: None,
             live: None,
+            presence: None,
+            resources: None,
+            catalog: None,
         }),
         limiter: Mutex::new(RateLimiter::default()),
     });
@@ -347,6 +431,7 @@ pub async fn start_host(
         events,
         verify: config.verify_licence,
         acceptor,
+        transfers: config.transfers,
     };
     tokio::spawn(accept_loop(listener, ctx, shutdown_rx));
     log::info!("[collab] hosting on port {bound_port}");
@@ -364,6 +449,7 @@ struct ConnCtx {
     events: Arc<dyn HostEvents>,
     verify: LicenceVerifier,
     acceptor: TlsAcceptor,
+    transfers: Arc<Transfers>,
 }
 
 async fn accept_loop(listener: TcpListener, ctx: ConnCtx, mut shutdown: watch::Receiver<bool>) {
@@ -444,6 +530,120 @@ fn is_accepted(shared: &Shared, conn_id: &str) -> bool {
         .is_some_and(|p| p.info.status == PeerStatus::Accepted)
 }
 
+/// Handle one text frame from a connected peer. Returns `false` when the peer
+/// said goodbye.
+fn on_client_text(
+    ctx: &ConnCtx,
+    budget: &mut MessageBudget,
+    pulls: &mut MessageBudget,
+    conn_id: &str,
+    device_id: &str,
+    text: &str,
+) -> bool {
+    match serde_json::from_str::<ClientMsg>(text) {
+        Ok(ClientMsg::Bye) => return false,
+        // Only accepted peers may ask for anything; whether this one may do
+        // *this* is the host app's call.
+        Ok(ClientMsg::Admin { action }) if is_accepted(&ctx.shared, conn_id) => {
+            ctx.events.peer_action(conn_id, device_id, action);
+        }
+        Ok(ClientMsg::Op { payload }) if is_accepted(&ctx.shared, conn_id) => {
+            relay(
+                ctx,
+                budget,
+                conn_id,
+                device_id,
+                PeerMessageKind::Op,
+                payload,
+            );
+        }
+        Ok(ClientMsg::Presence { payload }) if is_accepted(&ctx.shared, conn_id) => {
+            relay(
+                ctx,
+                budget,
+                conn_id,
+                device_id,
+                PeerMessageKind::Presence,
+                payload,
+            );
+        }
+        Ok(ClientMsg::Live { payload }) if is_accepted(&ctx.shared, conn_id) => {
+            relay(
+                ctx,
+                budget,
+                conn_id,
+                device_id,
+                PeerMessageKind::Live,
+                payload,
+            );
+        }
+        Ok(ClientMsg::Upload { payload }) if is_accepted(&ctx.shared, conn_id) => {
+            relay(
+                ctx,
+                budget,
+                conn_id,
+                device_id,
+                PeerMessageKind::Upload,
+                payload,
+            );
+        }
+        Ok(ClientMsg::Thumbs { payload }) if is_accepted(&ctx.shared, conn_id) => {
+            relay(
+                ctx,
+                budget,
+                conn_id,
+                device_id,
+                PeerMessageKind::Thumbs,
+                payload,
+            );
+        }
+        Ok(ClientMsg::File { msg }) if is_accepted(&ctx.shared, conn_id) => {
+            on_file(ctx, pulls, conn_id, msg);
+        }
+        // Pongs only refresh `last_heard` (done by the caller).
+        _ => {}
+    }
+    true
+}
+
+/// A media-sync message from an accepted peer. Pulls (each costs a disk read)
+/// are budgeted; everything else is answered by `Transfers` or reported to
+/// the app.
+fn on_file(ctx: &ConnCtx, pulls: &mut MessageBudget, conn_id: &str, msg: FileMsg) {
+    if matches!(msg, FileMsg::Pull { .. }) && !pulls.take(Instant::now()) {
+        log::warn!("[collab] dropping a file pull from {conn_id}: too many");
+        return;
+    }
+    let tx = ctx.shared.state().peers.get(conn_id).map(|p| p.tx.clone());
+    ctx.transfers.handle(
+        msg,
+        |reply| {
+            if let Some(tx) = &tx {
+                let _ = tx.send(Outgoing::Text(encode(&HostMsg::File { msg: reply })));
+            }
+        },
+        |event| ctx.events.file_event(conn_id, event),
+    );
+}
+
+/// Pass an accepted peer's edit or presence message to the host app, unless
+/// the peer has spent its message budget (then it's dropped: the client
+/// resyncs from the next snapshot, so nothing is left inconsistent).
+fn relay(
+    ctx: &ConnCtx,
+    budget: &mut MessageBudget,
+    conn_id: &str,
+    device_id: &str,
+    kind: PeerMessageKind,
+    payload: Value,
+) {
+    if budget.take(Instant::now()) {
+        ctx.events.peer_message(conn_id, device_id, kind, payload);
+    } else {
+        log::warn!("[collab] dropping {kind:?} from {conn_id}: too many messages");
+    }
+}
+
 type PeerStream = tokio_tungstenite::WebSocketStream<tokio_rustls::server::TlsStream<TcpStream>>;
 
 /// TLS, then the `WebSocket` upgrade, each bounded by the handshake timeout so
@@ -522,6 +722,8 @@ async fn handle_conn(
     ping.tick().await;
     let mut last_heard = Instant::now();
     let mut nonce: u64 = 0;
+    let mut budget = MessageBudget::new(last_heard);
+    let mut pulls = MessageBudget::with_rate(last_heard, PULL_BURST, PULLS_PER_SECOND);
     loop {
         tokio::select! {
             out = rx.recv() => match out {
@@ -536,15 +738,8 @@ async fn handle_conn(
             msg = incoming.next() => match msg {
                 Some(Ok(Message::Text(text))) => {
                     last_heard = Instant::now();
-                    match serde_json::from_str::<ClientMsg>(text.as_str()) {
-                        Ok(ClientMsg::Bye) => break,
-                        // Only accepted peers may ask for anything; whether
-                        // this one may do *this* is the host app's call.
-                        Ok(ClientMsg::Admin { action }) if is_accepted(&ctx.shared, &conn_id) => {
-                            ctx.events.peer_action(&conn_id, &info.device_id, action);
-                        }
-                        // Pongs only refresh `last_heard`.
-                        _ => {}
+                    if !on_client_text(&ctx, &mut budget, &mut pulls, &conn_id, &info.device_id, text.as_str()) {
+                        break;
                     }
                 }
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break,

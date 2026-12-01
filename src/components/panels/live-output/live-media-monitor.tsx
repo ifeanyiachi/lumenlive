@@ -3,6 +3,13 @@ import { useTranslation } from "react-i18next"
 import { cn } from "@/lib/utils"
 import { safeFileSrc } from "@/lib/media/safe-file-src"
 import { nativeLoopEnabled } from "@/lib/media/loop-mode"
+import {
+  followMediaClock,
+  snapMediaClock,
+} from "@/lib/live-output/playback-sync"
+import { useMonitorSync } from "@/hooks/use-monitor-sync"
+import { MonitorSyncButton } from "@/components/panels/monitor-sync-button"
+import { resumePosition } from "@/lib/live-output/transport"
 import { useBroadcastStore } from "@/stores"
 import {
   BROADCAST_EVENTS,
@@ -12,7 +19,7 @@ import type { LiveMedia } from "@/stores/broadcast-store"
 import { useTauriEvent } from "@/hooks/use-tauri-event"
 import { mediaFitStyle } from "@/lib/media-fit"
 import { MediaFitBackdrop } from "@/components/media/media-fit-backdrop"
-import { RepeatIcon, MusicIcon } from "lucide-react"
+import { RepeatIcon, MusicIcon, PauseIcon, PlayIcon } from "lucide-react"
 
 /**
  * Operator monitor for the live media item. Renders a muted mirror of the
@@ -48,6 +55,7 @@ export function LiveMediaMonitor({
       position: p.position,
       duration: p.duration,
       playing: p.playing,
+      sentAt: p.sentAt,
     })
   )
 
@@ -158,6 +166,37 @@ export function LiveMediaMonitor({
     )
   }, [isLooping, media.endAction])
 
+  // Play/pause the audience output. The output is the clock: this only sends the
+  // transport (pausing the mirror at once for feedback) and the mirror follows
+  // the echo. A clip that has played to its out-point restarts from the
+  // in-point (see resumePosition).
+  const isPlaying = transport?.playing ?? false
+  const togglePlayback = useCallback(() => {
+    const el = mediaRef.current
+    const out = useBroadcastStore.getState().mediaTransport
+    if (out?.playing) {
+      el?.pause()
+      sendTransport("pause")
+      return
+    }
+    const elDuration = el && Number.isFinite(el.duration) ? el.duration : 0
+    const from = resumePosition(
+      out?.position ?? el?.currentTime ?? 0,
+      out?.duration || elDuration,
+      media.trimStart,
+      media.trimEnd
+    )
+    if (from != null) sendTransport("seek", from)
+    sendTransport("play")
+  }, [sendTransport, media.trimStart, media.trimEnd])
+
+  // Sync button (here or in the Program preview): snap to the output now.
+  useMonitorSync(() => {
+    const el = mediaRef.current
+    const out = useBroadcastStore.getState().mediaTransport
+    if (el && out) snapMediaClock(el, out, Date.now())
+  })
+
   const setElRef = useCallback((el: HTMLMediaElement | null) => {
     mediaRef.current = el
   }, [])
@@ -173,18 +212,13 @@ export function LiveMediaMonitor({
   // seek control lives in the Program preview now and drives the audience
   // directly; without this, a seek there would move the audience while this
   // mirror kept playing from where it was. The output is the timing authority:
-  // start this mirror only after the output reports playing, and correct small
-  // but visible drift as well as seeks.
+  // start this mirror only after the output reports playing, then follow its
+  // projected clock — rate-nudging small drift, seeking only on large jumps
+  // (see followMediaClock).
   useEffect(() => {
     const el = mediaRef.current
     if (!el || transport == null) return
-    if (Math.abs(el.currentTime - transport.position) > 0.1) {
-      try {
-        el.currentTime = transport.position
-      } catch {
-        /* not seekable yet */
-      }
-    }
+    followMediaClock(el, transport, Date.now())
     if (transport.playing) {
       if (el.paused) {
         void el.play().catch((err: unknown) => {
@@ -280,7 +314,22 @@ export function LiveMediaMonitor({
         )}
       </div>
 
-      <div className="absolute inset-x-0 bottom-0 flex items-center bg-gradient-to-t from-sunken/80 to-transparent px-3 pt-6 pb-2">
+      <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-sunken/80 to-transparent px-3 pt-6 pb-2">
+        <button
+          type="button"
+          onClick={togglePlayback}
+          disabled={!onAir}
+          className="flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground/90 text-primary-foreground transition-colors hover:bg-foreground disabled:opacity-50"
+          title={isPlaying ? t("liveMedia.pause") : t("liveMedia.play")}
+          aria-label={isPlaying ? t("liveMedia.pause") : t("liveMedia.play")}
+        >
+          {isPlaying ? (
+            <PauseIcon className="size-3.5" />
+          ) : (
+            <PlayIcon className="size-3.5" />
+          )}
+        </button>
+        <MonitorSyncButton disabled={!onAir} />
         <button
           type="button"
           onClick={toggleLoop}

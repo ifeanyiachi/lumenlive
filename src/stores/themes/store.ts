@@ -1,6 +1,10 @@
 import { create } from "zustand"
 import type { Theme } from "@/types/theme"
 import { buildThemeRegistry, findThemeById } from "@/lib/theme/registry"
+import {
+  partitionStoredThemes,
+  type RetiredTheme,
+} from "@/lib/theme/migrate/retired"
 import { loadStoredThemes, saveThemes } from "@/services/theme-store-gateway"
 
 /**
@@ -85,6 +89,19 @@ let hydrationPromise: Promise<void> | null = null
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let pendingSave: Promise<void> = Promise.resolve()
 const SAVE_DEBOUNCE_MS = 250
+/** Retired-type records found on load, awaiting conversion into decks. */
+let retiredOnLoad: RetiredTheme[] = []
+
+/**
+ * Hand over (once) the retired-type themes found during hydration. They are kept
+ * out of the store — nothing may present them — and converted into decks by
+ * `migrateRetiredThemes`.
+ */
+export function takeRetiredThemes(): RetiredTheme[] {
+  const taken = retiredOnLoad
+  retiredOnLoad = []
+  return taken
+}
 
 /**
  * Load persisted custom themes into the store, then attach a debounced saver.
@@ -97,7 +114,11 @@ export function hydrateThemes(): Promise<void> {
   hydrationPromise = (async () => {
     try {
       const stored = await loadStoredThemes()
-      if (stored) useThemesStore.setState({ customThemes: stored })
+      if (stored) {
+        const { live, retired } = partitionStoredThemes(stored)
+        retiredOnLoad = retired
+        useThemesStore.setState({ customThemes: live })
+      }
     } catch {
       console.warn("[themes] Failed to load persisted themes, using defaults")
     }
@@ -107,9 +128,9 @@ export function hydrateThemes(): Promise<void> {
       if (saveTimer) clearTimeout(saveTimer)
       saveTimer = setTimeout(() => {
         saveTimer = null
-        pendingSave = pendingSave.then(() =>
-          saveThemes(useThemesStore.getState().customThemes)
-        )
+        pendingSave = pendingSave.then(async () => {
+          await saveThemes(useThemesStore.getState().customThemes)
+        })
       }, SAVE_DEBOUNCE_MS)
     })
   })()
@@ -121,9 +142,9 @@ export function flushThemes(): Promise<void> {
   if (saveTimer) {
     clearTimeout(saveTimer)
     saveTimer = null
-    pendingSave = pendingSave.then(() =>
-      saveThemes(useThemesStore.getState().customThemes)
-    )
+    pendingSave = pendingSave.then(async () => {
+      await saveThemes(useThemesStore.getState().customThemes)
+    })
   }
   return pendingSave
 }

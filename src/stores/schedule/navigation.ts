@@ -29,6 +29,8 @@ import {
   scriptureCollectionDeckLength,
 } from "@/lib/search/scripture-collection"
 import { deckForSongItem, setStageNotesForItem } from "./internals"
+import { mediaBlocked } from "@/stores/live-intercept"
+import { scheduleItemLoops } from "@/lib/media/loop-mode"
 import type { ScheduleState } from "./types"
 
 /**
@@ -158,6 +160,8 @@ export const createNavigationSlice: StateCreator<
   presentLive: async (index) => {
     const schedule = get().getActiveSchedule()
     if (!schedule || index < 0 || index >= schedule.items.length) return
+    // Collaboration: a media file still copying from a collaborator can't air.
+    if (mediaBlocked(schedule.items[index]!)) return
     // Stage into the Program preview first, then push that staged item to the
     // audience — the only path to live from the schedule.
     await get().goToItem(index)
@@ -169,6 +173,7 @@ export const createNavigationSlice: StateCreator<
     if (!schedule || index < 0 || index >= schedule.items.length) return
     const item = schedule.items[index]
     if (item.type === "header") return
+    if (mediaBlocked(item)) return
     // The sub-item equivalent of `presentLive`, for a double-tap on an expanded
     // deck row (grouped slides, songs, scripture collections). `goToItem` stages
     // the parent item and resets `activeSlideIndex` to the deck's default, so we
@@ -449,10 +454,13 @@ export const createNavigationSlice: StateCreator<
       }
       case "media": {
         const mi = item as MediaScheduleItem
+        const asset = useMediaStore
+          .getState()
+          .assets.find((a) => a.id === mi.mediaAssetId)
         const playback = {
           trimStart: mi.trimStart,
           trimEnd: mi.trimEnd,
-          loop: mi.loop,
+          loop: scheduleItemLoops(mi, asset?.type ?? mi.cachedMediaType),
           endAction: mi.endAction,
           markers: mi.markers,
           fit: mi.fit,
@@ -462,9 +470,6 @@ export const createNavigationSlice: StateCreator<
           containBackground: mi.containBackground,
           containBackgroundColor: mi.containBackgroundColor,
         }
-        const asset = useMediaStore
-          .getState()
-          .assets.find((a) => a.id === mi.mediaAssetId)
         if (asset) {
           await presentMedia(asset, playback)
         } else if (mi.cachedFilePath && mi.cachedMediaType) {

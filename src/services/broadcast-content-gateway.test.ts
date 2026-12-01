@@ -141,6 +141,7 @@ describe("broadcast-content-gateway", () => {
         duration: 10,
         playing: true,
         ended: false,
+        sentAt: 1000,
       }
       emitToMain(BROADCAST_EVENTS.mediaProgress, payload)
       expect(emitToMock).toHaveBeenCalledWith(
@@ -174,6 +175,7 @@ describe("broadcast-content-gateway", () => {
         duration: 20,
         playing: false,
         ended: true,
+        sentAt: 2000,
       })
       expect(emitToMock).toHaveBeenCalledWith(
         "main",

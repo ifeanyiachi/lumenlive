@@ -141,9 +141,7 @@
       "scripture": "Scripture",
       "song": "Song / Lyrics",
       "countdown": "Countdown",
-      "sermon": "Sermon",
-      "overlay": "Overlay",
-      "announcement": "Announcement"
+      "overlay": "Overlay"
     }
   },
   "stageControls": {

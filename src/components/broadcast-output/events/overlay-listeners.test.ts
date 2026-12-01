@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
+import { createVideoUsage } from "@/lib/slide-renderer/videos"
 import { registerOverlayListeners } from "./overlay-listeners"
 import { BROADCAST_EVENTS } from "@/services/broadcast-content-gateway"
 import { ASSET_REVEAL_FALLBACK_MS } from "@/lib/broadcast-output/asset-cache"
 import type { OutputRuntime } from "../runtime"
 import type { RenderLoop } from "@/lib/broadcast-output/render-loop"
 import type { MediaLayerState } from "@/types/broadcast"
+import type { Theme } from "@/types/theme"
 
 /**
  * Media-layer reveal-gate tests. The media layer is a backdrop composited behind
@@ -92,6 +94,12 @@ function makeRuntime() {
   return {
     imageCacheRef: { current: new Map<string, HTMLImageElement>() },
     videoCacheRef: { current: new Map<string, HTMLVideoElement>() },
+    videoUsageRef: { current: createVideoUsage() },
+    blackoutRef: { current: false },
+    showLogoRef: { current: false },
+    clearForegroundRef: { current: false },
+    activeMode: { current: "slide" as "slide" | "media" },
+    latestSlide: { current: null },
     mediaLayerRef: { current: null as MediaLayerState | null },
     mediaLayerImgRef: { current: null as HTMLImageElement | null },
     mediaLayerVideoRef: { current: null as HTMLVideoElement | null },
@@ -272,5 +280,68 @@ describe("media-layer reveal gate", () => {
     // A load arriving after the fallback must not double-apply (idempotent).
     images.at(-1)!.onload!()
     expect(rt.draw).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("overlay theme videos", () => {
+  const videoTheme = (url: string) =>
+    ({
+      id: `th-${url}`,
+      background: { type: "transparent" },
+      elements: [
+        {
+          id: "v",
+          type: "video",
+          videoUrl: url,
+          muted: true,
+          loop: true,
+        },
+      ],
+    }) as unknown as Theme
+  const fireAlert = (id: string, theme?: Theme) =>
+    handlers.get(BROADCAST_EVENTS.alert)!({
+      payload: { alert: { id, message: "m" }, template: { name: "T" }, theme },
+    })
+  const dismissAlert = (alertId: string) =>
+    handlers.get(BROADCAST_EVENTS.alertDismiss)!({ payload: { alertId } })
+
+  it("plays a themed alert's video and keeps a redraw loop while it is up", () => {
+    fireAlert("a1", videoTheme("logo.mp4"))
+    const video = rt.videoCacheRef.current.get("logo.mp4") as unknown as
+      FakeVideo | undefined
+    expect(video).toBeDefined()
+    expect(video!.crossOrigin).toBe("anonymous")
+    expect(renderLoop.activate).toHaveBeenCalledWith("overlayVideo")
+
+    // Repaints once the clip can draw.
+    video!.onloadeddata!()
+    expect(video!.play).toHaveBeenCalled()
+    expect(rt.draw).toHaveBeenCalled()
+  })
+
+  it("pauses the video and stops the loop when the alert is dismissed", () => {
+    fireAlert("a1", videoTheme("logo.mp4"))
+    const video = rt.videoCacheRef.current.get(
+      "logo.mp4"
+    ) as unknown as FakeVideo
+    dismissAlert("a1")
+    expect(video.pause).toHaveBeenCalled()
+    expect(renderLoop.deactivate).toHaveBeenCalledWith("overlayVideo")
+  })
+
+  it("never pauses a video the live slide is still using", () => {
+    rt.videoUsageRef.current.set("slide", ["shared.mp4"])
+    fireAlert("a1", videoTheme("shared.mp4"))
+    const video = rt.videoCacheRef.current.get(
+      "shared.mp4"
+    ) as unknown as FakeVideo
+    dismissAlert("a1")
+    expect(video.pause).not.toHaveBeenCalled()
+  })
+
+  it("an alert without a video theme starts no video loop", () => {
+    fireAlert("a1")
+    expect(renderLoop.activate).not.toHaveBeenCalledWith("overlayVideo")
+    expect(renderLoop.deactivate).toHaveBeenCalledWith("overlayVideo")
   })
 })

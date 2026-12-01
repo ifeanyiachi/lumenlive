@@ -12,17 +12,46 @@ import type {
   HostStarted,
   JoinRequestEvent,
   JoinTarget,
+  LiveResult,
+  OpResult,
+  ThumbsResult,
+  UploadResult,
   PeerActionEvent,
   PeerInfo,
+  PeerMessageEvent,
   RefusalReason,
   SessionLiveState,
   SessionSnapshot,
 } from "@/types/collab-session"
+import type { ServiceSchedule } from "@/types/schedule"
 
 import { useAuthStore } from "./auth-store"
 import { useBroadcastStore } from "./broadcast-store"
+import * as clientEditing from "./collab/client-editing"
+import * as clientLive from "./collab/client-live"
+import * as hostEditing from "./collab/host-editing"
+import * as hostLive from "./collab/host-live"
+import * as hostFolder from "./collab/host-folder"
+import * as clientFiles from "./collab/client-files"
+import * as mediaSync from "./collab/media-sync"
+import {
+  addMissingResources,
+  resetReceivedResources,
+  resourcesFor,
+} from "./collab/resources-sync"
+import { notifyMediaBlocked, useCollabMediaStore } from "./collab-media-store"
+import { setMediaGate } from "./live-intercept"
+import { startConnection, type Connection } from "./collab/connection"
+import {
+  keepRegistered,
+  watchRegistry,
+  type RegistryStatus,
+} from "./collab/registry"
+import { useCollabEditStore } from "./collab-edit-store"
+import { useCollabLiveStore } from "./collab-live-store"
 import { useCollabStore } from "./collab-store"
 import { useEntitlementsStore } from "./entitlements-store"
+import { useMediaStore } from "./media-store"
 import { useScheduleStore } from "./schedule-store"
 import { useTeamStore } from "./team-store"
 
@@ -33,8 +62,14 @@ import { useTeamStore } from "./team-store"
  *
  * Host: answers join requests with the policy, publishes the active schedule
  * and live state as they change, and removes peers the policy no longer
- * allows. Collaborator: merges the host's schedule in read-only, mirrors which
- * item is live, and blocks main/NDI outputs while joined.
+ * allows. Collaborator: merges the host's schedule in, mirrors which item is
+ * live, and blocks main/NDI outputs while joined.
+ *
+ * Shared editing (collaborators' edits, presence, edit locks, approvals) runs
+ * in `stores/collab/host-editing` and `client-editing`; going live together
+ * (go-live requests, undo push, the activity log, mirroring the host's
+ * output) in `host-live` and `client-live`. All are started and stopped with
+ * the session here.
  */
 
 /**
@@ -47,7 +82,13 @@ const SNAPSHOT_DEBOUNCE_MS = 150
 const UPDATE_DEBOUNCE_MS = 400
 const ADMIN_DEBOUNCE_MS = 100
 
-export type ClientStatus = "connecting" | "pending" | "joined" | "ended"
+export type ClientStatus =
+  | "connecting"
+  | "pending"
+  | "joined"
+  /** The connection dropped; trying to get back to the same host. */
+  | "reconnecting"
+  | "ended"
 
 /** Why a joined (or joining) session ended. */
 export type SessionEnd =
@@ -60,6 +101,8 @@ export interface HostSession {
   peers: PeerInfo[]
   /** New devices waiting for the host user's approval. */
   approvals: JoinRequestEvent[]
+  /** Whether teammates can find this host through LumenBO. */
+  registry: RegistryStatus
 }
 
 export interface ClientSession {
@@ -73,6 +116,8 @@ export interface ClientSession {
   end: SessionEnd | null
   /** Co-hosts only: approvals and devices to manage, sent by the host. */
   admin: AdminState | null
+  /** Unix ms the connection dropped, while reconnecting. */
+  reconnectingSince: number | null
 }
 
 interface CollabSessionState {
@@ -91,7 +136,16 @@ interface CollabSessionState {
 
   startDiscovery: () => Promise<void>
   stopDiscovery: () => Promise<void>
-  join: (target: JoinTarget, joinCode: string) => Promise<void>
+  /**
+   * Join a host. Pass the discovered `host` when joining from the list: all
+   * of its addresses are tried, and a known host whose certificate changed
+   * is refused.
+   */
+  join: (
+    target: JoinTarget,
+    joinCode: string,
+    host?: DiscoveredHost
+  ) => Promise<void>
   leave: () => Promise<void>
   /** Forget a finished session's outcome (after the UI has shown it). */
   dismissClient: () => void
@@ -143,6 +197,44 @@ async function refreshPeers() {
   useCollabSessionStore.setState((s) =>
     s.host ? { host: { ...s.host, peers } } : s
   )
+  hostEditing.refreshPresence()
+  fetchMissingMedia()
+}
+
+/**
+ * The host's media items it can't play, with nobody known to have sent them
+ * (items already in the schedule before anyone joined): ask the connected
+ * collaborators, one after another, until one has the file. Each is asked at
+ * most once per file, so this is cheap to call whenever peers or the
+ * schedule change.
+ */
+function fetchMissingMedia() {
+  const host = useCollabSessionStore.getState().host
+  if (!host) return
+  const peers = host.peers
+    .filter((p) => p.status === "accepted")
+    .map((p) => p.connId)
+  if (peers.length > 0) mediaSync.ensureScheduleMedia(activeSchedule(), peers)
+}
+
+/**
+ * What this machine may serve: the shared schedule's media and slide files,
+ * and (on a collaborator) files it offered to the host's shared folder.
+ */
+function servableFor(shared: ServiceSchedule | null | undefined) {
+  return (key: collab.FileKey) =>
+    key.kind === "upload"
+      ? clientFiles.uploadPath(key.uploadId)
+      : collab.servableFile(
+          key,
+          shared,
+          collab.sharedFiles(
+            shared,
+            resourcesFor(collab.referencedIds(shared))
+          ),
+          (id) =>
+            useMediaStore.getState().assets.find((a) => a.id === id)?.filePath
+        )
 }
 
 /** Kick peers the policy no longer allows; push role changes to the rest. */
@@ -213,6 +305,28 @@ function handlePeerLeft({ connId }: { connId: string }) {
         }
       : s
   )
+  hostEditing.peerLeft(connId)
+  hostLive.peerLeft(connId)
+  hostFolder.peerLeft(connId)
+  mediaSync.peerGone(connId)
+}
+
+/** A collaborator's edit, presence update or go-live request. */
+function handlePeerMessage(event: PeerMessageEvent) {
+  if (event.kind === "op" || event.kind === "presence") {
+    hostEditing.handlePeerMessage(event)
+    return
+  }
+  const peer = useCollabSessionStore
+    .getState()
+    .host?.peers.find(
+      (p) => p.connId === event.connId && p.deviceId === event.deviceId
+    )
+  if (peer?.status !== "accepted") return
+  if (event.kind === "live") hostLive.handleLiveRequest(peer, event.payload)
+  else if (event.kind === "thumbs")
+    hostFolder.handleThumbsRequest(peer, event.payload)
+  else hostFolder.handleUploadRequest(peer, event.payload)
 }
 
 /**
@@ -245,6 +359,20 @@ function handlePeerAction(event: PeerActionEvent) {
       break
     case "setBlocked":
       policyStore.setDeviceBlocked(action.deviceId, action.blocked)
+      break
+    case "approveEdit":
+    case "declineEdit":
+      useCollabEditStore
+        .getState()
+        .answerEditRequest(action.requestId, action.type === "approveEdit")
+      break
+    case "approveLive":
+    case "declineLive":
+      hostLive.answerLiveRequest(
+        action.requestId,
+        action.type === "approveLive",
+        collab.participantName(peer.userName, peer.deviceName)
+      )
       break
     case "setExcluded": {
       const scheduleId = useScheduleStore.getState().activeScheduleId
@@ -295,7 +423,9 @@ function wireAdminPublishing(): () => void {
         host.peers,
         host.approvals,
         schedule,
-        peer.deviceId
+        peer.deviceId,
+        useCollabEditStore.getState().editRequests,
+        useCollabLiveStore.getState().liveRequests
       )
       void gateway.sendAdminState(peer.connId, state).catch(() => false)
     }
@@ -325,12 +455,20 @@ function wireAdminPublishing(): () => void {
     )
       schedulePublish()
   })
+  const unsubEdits = useCollabEditStore.subscribe((s, prev) => {
+    if (s.editRequests !== prev.editRequests) schedulePublish()
+  })
+  const unsubLive = useCollabLiveStore.subscribe((s, prev) => {
+    if (s.liveRequests !== prev.liveRequests) schedulePublish()
+  })
 
   return () => {
     if (timer) clearTimeout(timer)
     unsubSession()
     unsubPolicy()
     unsubSchedule()
+    unsubEdits()
+    unsubLive()
   }
 }
 
@@ -344,17 +482,43 @@ function wireHostPublishing(): () => void {
   let updateTimer: ReturnType<typeof setTimeout> | null = null
   let lastLive = ""
 
+  let lastResources = ""
   const publishSnapshot = () => {
-    const snapshot: SessionSnapshot = collab.buildSnapshot(activeSchedule())
+    const schedule = activeSchedule()
+    const snapshot: SessionSnapshot = {
+      ...collab.buildSnapshot(schedule),
+      acks: hostEditing.snapshotAcks(),
+    }
     void gateway.publishSnapshot(snapshot).catch(() => {})
+    // Songs / presentations / themes the items need, when they changed
+    // (including a slide re-pointed at a file received from a collaborator).
+    const resources = resourcesFor(collab.referencedIds(schedule))
+    const key = `${collab.resourcesKey(resources)}|${collab
+      .resourceFilePaths(resources)
+      .join(",")}`
+    if (key !== lastResources) {
+      lastResources = key
+      void gateway.publishResources(resources).catch(() => {})
+    }
+    fetchMissingMedia()
+  }
+  const scheduleSnapshot = () => {
+    if (snapshotTimer) clearTimeout(snapshotTimer)
+    snapshotTimer = setTimeout(() => {
+      snapshotTimer = null
+      publishSnapshot()
+    }, SNAPSHOT_DEBOUNCE_MS)
   }
   const publishLive = () => {
     const s = useScheduleStore.getState()
-    const live: SessionLiveState = collab.buildLiveState(
-      s.getActiveSchedule(),
-      s.activeItemIndex,
-      s.activeSlideIndex
-    )
+    const live: SessionLiveState = {
+      ...collab.buildLiveState(
+        s.getActiveSchedule(),
+        s.activeItemIndex,
+        s.activeSlideIndex
+      ),
+      output: collab.captureOutput(useBroadcastStore.getState()),
+    }
     const key = JSON.stringify(live)
     if (key === lastLive) return
     lastLive = key
@@ -369,11 +533,7 @@ function wireHostPublishing(): () => void {
       s.schedules !== prev.schedules ||
       s.activeScheduleId !== prev.activeScheduleId
     if (contentChanged) {
-      if (snapshotTimer) clearTimeout(snapshotTimer)
-      snapshotTimer = setTimeout(() => {
-        snapshotTimer = null
-        publishSnapshot()
-      }, SNAPSHOT_DEBOUNCE_MS)
+      scheduleSnapshot()
       enforcePolicy()
     }
     if (
@@ -426,14 +586,49 @@ function wireHostPublishing(): () => void {
     }
   })
 
+  // What the audience sees changed: tell collaborators.
+  const unsubOutput = useBroadcastStore.subscribe((s, prev) => {
+    if (collab.outputChanged(s, prev)) publishLive()
+  })
+
   const stopAdmin = wireAdminPublishing()
+  const stopEditing = hostEditing.startHostEditing({
+    getPeers: () => useCollabSessionStore.getState().host?.peers ?? [],
+    requestSnapshot: scheduleSnapshot,
+  })
+  const stopLive = hostLive.startHostLive()
+  const stopFolder = hostFolder.startHostFolder()
+  const stopMedia = mediaSync.startMediaSync({
+    servable: (key) => servableFor(activeSchedule())(key),
+    limitBytes: () =>
+      collab.mediaSyncLimitBytes(
+        useCollabStore.getState().policy.mediaSyncMaxMb
+      ),
+  })
+  // A collaborator's media item can't air until its file has arrived.
+  const removeMediaGate = setMediaGate((item) => {
+    if (item.type !== "media") return null
+    const blocked = collab.syncBlock(
+      useCollabMediaStore.getState().status[item.mediaAssetId]
+    )
+    if (!blocked) return null
+    notifyMediaBlocked(item.label, blocked)
+    return blocked.state
+  })
 
   return () => {
     if (snapshotTimer) clearTimeout(snapshotTimer)
     if (updateTimer) clearTimeout(updateTimer)
     unsubSchedule()
     unsubPolicy()
+    unsubOutput()
     stopAdmin()
+    stopEditing()
+    stopLive()
+    removeMediaGate()
+    stopFolder()
+    stopMedia()
+    resetReceivedResources()
   }
 }
 
@@ -449,6 +644,8 @@ function setClient(patch: Partial<ClientSession>) {
 
 /** End the session locally: keep the schedule as a copy, unblock outputs. */
 function finishClient(end: SessionEnd | null) {
+  connection?.cancel()
+  connection = null
   clientTeardown?.()
   clientTeardown = null
   const hostId = useCollabSessionStore.getState().client?.hostId ?? null
@@ -458,14 +655,18 @@ function finishClient(end: SessionEnd | null) {
   setClient({ status: "ended", end, admin: null })
 }
 
-function applySnapshot(payload: SessionSnapshot) {
+/**
+ * Merge the shared schedule as this collaborator sees it (the host's snapshot
+ * plus its own unacknowledged edits) into the schedule list.
+ */
+function renderSessionSchedule(view: ServiceSchedule | null) {
   const client = useCollabSessionStore.getState().client
   if (!client?.hostId) return
   const host = { hostId: client.hostId, hostName: client.hostName ?? "" }
   const schedule = useScheduleStore.getState()
   const merged = collab.mergeSessionSchedule(
     schedule.schedules,
-    payload.schedule,
+    view,
     host,
     Date.now()
   )
@@ -484,6 +685,7 @@ function applySnapshot(payload: SessionSnapshot) {
  * `goToItem`: that would present locally and log song usage a second time.
  */
 function applyLive(live: SessionLiveState) {
+  if (live.output) clientLive.mirrorOutput(live.output)
   const client = useCollabSessionStore.getState().client
   const schedule = useScheduleStore.getState()
   if (!client?.sessionScheduleId) return
@@ -495,9 +697,23 @@ function applyLive(live: SessionLiveState) {
   })
 }
 
+type HostResult = OpResult | LiveResult | UploadResult | ThumbsResult
+
+function isLiveResult(r: HostResult): r is LiveResult {
+  return r.type.startsWith("live")
+}
+
+function isUploadResult(r: HostResult): r is UploadResult {
+  return r.type.startsWith("upload")
+}
+
 function handleClientEvent(event: ClientEvent) {
   if (event.type === "connected") {
     setClient({ fingerprint: event.fingerprint })
+    connection?.connected(event.fingerprint, {
+      ip: event.ip,
+      port: event.port,
+    })
     return
   }
   if (event.type === "disconnected") {
@@ -505,11 +721,13 @@ function handleClientEvent(event: ClientEvent) {
     // A refusal or kick already explained the end; the close that follows it
     // shouldn't overwrite that reason.
     if (current?.status === "ended") return
-    finishClient(
-      event.reason.kind === "left"
-        ? null
-        : { kind: "disconnected", reason: event.reason }
-    )
+    if (event.reason.kind === "left") {
+      finishClient(null)
+      return
+    }
+    // A drop after joining: try to get back to the same host.
+    if (connection?.disconnected(event.reason)) return
+    finishClient({ kind: "disconnected", reason: event.reason })
     return
   }
   const msg = event.message
@@ -520,7 +738,11 @@ function handleClientEvent(event: ClientEvent) {
         hostId: msg.hostId,
         hostName: msg.sessionName || null,
         role: msg.role,
+        reconnectingSince: null,
       })
+      clientEditing.roleChanged(msg.role)
+      clientEditing.sendPresence(true)
+      connection?.welcomed(msg.hostId, msg.sessionName)
       break
     case "pending":
       setClient({ status: "pending" })
@@ -533,12 +755,34 @@ function handleClientEvent(event: ClientEvent) {
       break
     case "role":
       setClient({ role: msg.role })
+      clientEditing.roleChanged(msg.role)
       break
     case "admin":
       setClient({ admin: msg.payload })
       break
-    case "snapshot":
-      applySnapshot(msg.payload as SessionSnapshot)
+    case "snapshot": {
+      const payload = msg.payload as SessionSnapshot
+      renderSessionSchedule(clientEditing.receiveSnapshot(payload))
+      // Fetch the host's media files this machine doesn't have.
+      mediaSync.ensureScheduleMedia(payload.schedule, [null])
+      break
+    }
+    case "resources":
+      addMissingResources(collab.parseResources(msg.payload), null)
+      break
+    case "opResult":
+      if (isLiveResult(msg.payload)) clientLive.receiveLiveResult(msg.payload)
+      else if (isUploadResult(msg.payload))
+        clientFiles.receiveUploadResult(msg.payload)
+      else if (msg.payload.type === "thumbs")
+        clientFiles.receiveThumbs(msg.payload)
+      else clientEditing.receiveOpResult(msg.payload)
+      break
+    case "catalog":
+      clientFiles.receiveCatalog(msg.payload)
+      break
+    case "presence":
+      clientEditing.receivePresence(msg.payload)
       break
     case "live":
       applyLive(msg.payload as SessionLiveState)
@@ -582,6 +826,7 @@ export const useCollabSessionStore = create<CollabSessionState>((set, get) => ({
         () => gateway.onJoinRequest((req) => void handleJoinRequest(req)),
         () => gateway.onPeerLeft(handlePeerLeft),
         () => gateway.onPeerAction(handlePeerAction),
+        () => gateway.onPeerMessage(handlePeerMessage),
       ])
       const { policy } = useCollabStore.getState()
       const info = await gateway.startHosting({
@@ -590,10 +835,21 @@ export const useCollabSessionStore = create<CollabSessionState>((set, get) => ({
         joinCode: policy.joinCode,
         discoverable: policy.discoverable,
       })
-      set({ host: { info, peers: [], approvals: [] }, client: null })
+      set({
+        host: { info, peers: [], approvals: [], registry: "off" },
+        client: null,
+      })
       const stopPublishing = wireHostPublishing()
+      const stopRegistry = keepRegistered(
+        info,
+        () => useCollabStore.getState().policy.sessionName,
+        (registry) =>
+          set((s) => (s.host ? { host: { ...s.host, registry } } : s))
+      )
+      useCollabStore.getState().setResumeHosting(true)
       const events = disposeEvents
       hostTeardown = () => {
+        stopRegistry()
         stopPublishing()
         events()
       }
@@ -609,6 +865,7 @@ export const useCollabSessionStore = create<CollabSessionState>((set, get) => ({
     hostTeardown?.()
     hostTeardown = null
     set({ host: null })
+    useCollabStore.getState().setResumeHosting(false)
     await gateway.stopHosting().catch(() => {})
   },
 
@@ -661,17 +918,30 @@ export const useCollabSessionStore = create<CollabSessionState>((set, get) => ({
   startDiscovery: async () => {
     if (get().discovering) return
     set({ discovering: true })
+    mdnsHosts = []
+    registryHosts = []
+    const publish = () =>
+      set({ discovered: collab.mergeDiscovered(mdnsHosts, registryHosts) })
     try {
-      const unlisten = await gateway.onDiscoveredHosts((discovered) =>
-        set({ discovered })
-      )
+      const unlisten = await gateway.onDiscoveredHosts((hosts) => {
+        mdnsHosts = hosts
+        publish()
+      })
       try {
         await gateway.startDiscovery()
       } catch (err) {
         unlisten()
         throw err
       }
-      discoveryTeardown = unlisten
+      // The team registry finds hosts when the network filters mDNS.
+      const stopRegistry = watchRegistry((hosts) => {
+        registryHosts = hosts
+        publish()
+      })
+      discoveryTeardown = () => {
+        stopRegistry()
+        unlisten()
+      }
     } catch (err) {
       set({ discovering: false, error: message(err) })
     }
@@ -680,12 +950,24 @@ export const useCollabSessionStore = create<CollabSessionState>((set, get) => ({
   stopDiscovery: async () => {
     discoveryTeardown?.()
     discoveryTeardown = null
+    mdnsHosts = []
+    registryHosts = []
     set({ discovering: false, discovered: [] })
     await gateway.stopDiscovery().catch(() => {})
   },
 
-  join: async (target, joinCode) => {
+  join: async (target, joinCode, host) => {
     if (get().busy) return
+    if (
+      host &&
+      collab.certificateChanged(useCollabStore.getState().knownHosts, host)
+    ) {
+      set({
+        error:
+          "This host's security certificate has changed since you last joined. If the host replaced its certificate, join with its new connect code.",
+      })
+      return
+    }
     if (get().host) {
       set({ error: "Stop hosting before joining another session." })
       return
@@ -708,7 +990,38 @@ export const useCollabSessionStore = create<CollabSessionState>((set, get) => ({
     try {
       const unlisten = await gateway.onClientEvent(handleClientEvent)
       const removeGate = setOutputGate(COLLABORATOR_OUTPUT_GATE)
+      const stopEditing = clientEditing.startClientEditing({
+        getSession: () => {
+          const c = useCollabSessionStore.getState().client
+          return {
+            // Edits made while reconnecting are queued and sent on rejoin.
+            joined: c?.status === "joined" || c?.status === "reconnecting",
+            role: c?.role ?? null,
+            sessionScheduleId: c?.sessionScheduleId ?? null,
+          }
+        },
+        render: () => renderSessionSchedule(clientEditing.currentView()),
+      })
+      const stopMedia = mediaSync.startMediaSync({
+        servable: (key) => servableFor(clientEditing.currentView())(key),
+        limitBytes: () =>
+          collab.mediaSyncLimitBytes(collab.DEFAULT_MEDIA_SYNC_MB),
+      })
+      const stopLive = clientLive.startClientLive({
+        getSession: () => {
+          const c = useCollabSessionStore.getState().client
+          return {
+            joined: c?.status === "joined",
+            sessionScheduleId: c?.sessionScheduleId ?? null,
+          }
+        },
+      })
       clientTeardown = () => {
+        stopLive()
+        stopMedia()
+        resetReceivedResources()
+        clientFiles.resetClientFiles()
+        stopEditing()
         unlisten()
         removeGate()
       }
@@ -722,13 +1035,48 @@ export const useCollabSessionStore = create<CollabSessionState>((set, get) => ({
           fingerprint: null,
           admin: null,
           end: null,
+          reconnectingSince: null,
         },
       })
-      await gateway.join({
-        target,
-        joinCode: joinCode.trim(),
-        licenceToken: token,
-        userName: useAuthStore.getState().user?.name ?? null,
+      const connect = (to: JoinTarget) =>
+        gateway.join({
+          target: to,
+          joinCode: joinCode.trim(),
+          licenceToken: token,
+          userName: useAuthStore.getState().user?.name ?? null,
+        })
+      const initial: JoinTarget[] =
+        host && target.kind === "discovered"
+          ? [
+              target,
+              ...host.addresses
+                .filter((ip) => ip !== target.ip)
+                .map((ip) => ({ ...target, ip })),
+            ]
+          : [target]
+      await connect(initial[0]!)
+      connection = startConnection(initial, {
+        connect,
+        setReconnecting: (since) => {
+          // Transfers from the host died with the connection; the next
+          // snapshot asks for those files again (and they resume).
+          if (since !== null) mediaSync.peerGone(null)
+          setClient(
+            since === null
+              ? { reconnectingSince: null }
+              : { status: "reconnecting", reconnectingSince: since }
+          )
+        },
+        giveUp: (reason) => finishClient({ kind: "disconnected", reason }),
+        discovered: () => useCollabSessionStore.getState().discovered,
+        startLooking: () => {
+          // Look for the host's new address while reconnecting, unless
+          // the person is already browsing.
+          if (useCollabSessionStore.getState().discovering) return () => {}
+          void useCollabSessionStore.getState().startDiscovery()
+          return () => void useCollabSessionStore.getState().stopDiscovery()
+        },
+        rejoined: () => clientEditing.resendUnacked(),
       })
     } catch (err) {
       clientTeardown?.()
@@ -759,3 +1107,16 @@ export const useCollabSessionStore = create<CollabSessionState>((set, get) => ({
 }))
 
 let discoveryTeardown: (() => void) | null = null
+let mdnsHosts: DiscoveredHost[] = []
+let registryHosts: DiscoveredHost[] = []
+let connection: Connection | null = null
+
+/**
+ * Called once at startup: if this machine was hosting when LumenLive last
+ * closed, host again, so collaborators waiting to reconnect find it back.
+ */
+export async function resumeHostingIfWanted(): Promise<void> {
+  if (!useCollabStore.getState().resumeHosting) return
+  if (!canUseCollaboration()) return
+  await useCollabSessionStore.getState().startHosting()
+}

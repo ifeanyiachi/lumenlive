@@ -27,6 +27,8 @@ import {
   listenOutputEvent,
   BROADCAST_EVENTS,
 } from "@/services/broadcast-content-gateway"
+import { ensureVideo, slideVideoSources } from "@/lib/slide-renderer/videos"
+import { refreshVideoPlayback } from "../video-playback"
 import type { RenderLoop } from "@/lib/broadcast-output/render-loop"
 import type { SlideTextElement } from "@/types/slide"
 import type { OutputRuntime } from "../runtime"
@@ -81,6 +83,7 @@ export function registerSlideListener(
     })
 
     const slide = event.payload.slide
+    const videoSources = slideVideoSources(slide)
 
     // Start the element/text-build animation loop for the revealed slide. Kept in
     // a closure so it runs at reveal time (below), i.e. the entry stagger begins
@@ -165,7 +168,8 @@ export function registerSlideListener(
       revealed = true
       if (fallbackTimer !== undefined) clearTimeout(fallbackTimer)
 
-      if (slideHasVideoBackground(slide)) rt.startSlideVideoLoop()
+      // Any video — background or element — needs a per-frame redraw to move.
+      if (videoSources.length > 0) rt.startSlideVideoLoop()
 
       if (hasTransition && wasSlide) {
         const t = event.payload.slide.transition!
@@ -196,35 +200,41 @@ export function registerSlideListener(
       }
     }
 
-    // Background lifecycle: kick off the video load/play (or pause stale videos).
-    if (slideHasVideoBackground(slide)) {
-      const url = slide.background.videoUrl!
-      const cached = rt.videoCacheRef.current.get(url)
-      if (cached) {
-        cached.currentTime = 0
-        void cached.play()
-        // A cached clip is usually buffered; if not, reveal once it can paint.
-        if (cached.readyState < 2) {
-          cached.addEventListener("loadeddata", () => reveal(), { once: true })
-        }
-      } else {
-        const video = document.createElement("video")
-        video.crossOrigin = "anonymous"
-        video.muted = true
-        video.loop = true
-        video.playsInline = true
-        video.src = url
-        video.onloadeddata = () => {
-          rt.videoCacheRef.current.set(url, video)
-          void video.play()
-          reveal()
-        }
-        video.load()
-      }
-    } else {
-      for (const [, v] of rt.videoCacheRef.current) {
-        v.pause()
-      }
+    // Video lifecycle (background + video elements). Videos the previous slide
+    // was already playing continue rather than restart — a song's background
+    // video runs on across lyric slides instead of jumping back to frame one.
+    // Only videos nothing else on the output uses (base backdrop, overlays) are
+    // paused, and nothing plays while the output holds Black/Logo/Clear (it
+    // resumes when the hold lifts). The reveal gates on the background video
+    // alone; an element video simply appears once it can paint.
+    const cache = rt.videoCacheRef.current
+    const usage = rt.videoUsageRef.current
+    const previous = usage.set(
+      "slide",
+      videoSources.map((s) => s.url)
+    )
+    refreshVideoPlayback(rt)
+    const bgVideoUrl = slideHasVideoBackground(slide)
+      ? slide.background.videoUrl
+      : undefined
+    for (const src of videoSources) {
+      ensureVideo(cache, src, {
+        restart: !previous.has(src.url),
+        crossOrigin: true,
+        shouldPlay: () => usage.isPlaying(src.url),
+        onReady:
+          src.url === bgVideoUrl
+            ? reveal
+            : () => {
+                if (!revealed) return
+                rt.draw()
+                rt.pushNdiBurst()
+              },
+        // A broken background clip must not hold the reveal until the fallback.
+        onError: src.url === bgVideoUrl ? reveal : undefined,
+      })
+    }
+    if (!bgVideoUrl) {
       if (
         rt.mediaLayerRef.current?.mediaType === "video" &&
         rt.mediaLayerVideoRef.current

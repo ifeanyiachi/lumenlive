@@ -34,6 +34,13 @@ function isDirectVerseDestination(
 /** Schedule "All" tab layout: flat list vs. thumbnail grid. */
 export type ScheduleViewMode = "list" | "thumbnail"
 
+/** Book-search input style: one autocomplete field vs. Book/Chapter/Verse pickers. */
+export type BookSearchMode = "text" | "dropdowns"
+
+function isBookSearchMode(value: unknown): value is BookSearchMode {
+  return value === "text" || value === "dropdowns"
+}
+
 interface SettingsState {
   interfaceScale: number
   interfaceDensity: InterfaceDensity
@@ -127,6 +134,13 @@ interface SettingsState {
    */
   scheduleViewMode: ScheduleViewMode
 
+  /**
+   * How the book search takes a reference: the typed autocomplete field
+   * ("text", default) or three searchable Book / Chapter / Verse dropdowns.
+   * Persisted so the operator's preferred style survives restarts.
+   */
+  bookSearchMode: BookSearchMode
+
   setGeniusApiKey: (key: string | null) => void
   setUiLanguage: (locale: SupportedLocale) => void
   setOpenaiApiKey: (key: string | null) => void
@@ -149,6 +163,7 @@ interface SettingsState {
   setOtherThemeDefaultId: (type: OtherDefaultThemeType, themeId: string) => void
   setTelemetryEnabled: (enabled: boolean) => void
   setScheduleViewMode: (mode: ScheduleViewMode) => void
+  setBookSearchMode: (mode: BookSearchMode) => void
 }
 
 export const useSettingsStore = create<SettingsState>((set) => ({
@@ -183,12 +198,11 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   scriptureDefaultThemeId: SCRIPTURE_BUILTIN.id,
   otherThemeDefaultIds: {
     countdown: BUILTIN_THEME_BY_TYPE.countdown.id,
-    sermon: BUILTIN_THEME_BY_TYPE.sermon.id,
     overlay: BUILTIN_THEME_BY_TYPE.overlay.id,
-    announcement: BUILTIN_THEME_BY_TYPE.announcement.id,
   },
   telemetryEnabled: true,
   scheduleViewMode: "list",
+  bookSearchMode: "text",
 
   setGeniusApiKey: (geniusApiKey) => set({ geniusApiKey }),
   setUiLanguage: (uiLanguage) => set({ uiLanguage }),
@@ -219,6 +233,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     })),
   setTelemetryEnabled: (telemetryEnabled) => set({ telemetryEnabled }),
   setScheduleViewMode: (scheduleViewMode) => set({ scheduleViewMode }),
+  setBookSearchMode: (bookSearchMode) => set({ bookSearchMode }),
 }))
 
 const PERSISTED_KEYS = [
@@ -246,6 +261,7 @@ const PERSISTED_KEYS = [
   "otherThemeDefaultIds",
   "telemetryEnabled",
   "scheduleViewMode",
+  "bookSearchMode",
 ] as const satisfies readonly (keyof SettingsState)[]
 
 let tauriStore: Store | null = null
@@ -279,6 +295,12 @@ export function hydrateSettings(): Promise<void> {
       patch.interfaceScale = normalizeInterfaceScale(patch.interfaceScale)
       if (!isInterfaceDensity(patch.interfaceDensity)) {
         patch.interfaceDensity = "standard"
+      }
+      if (
+        patch.bookSearchMode !== undefined &&
+        !isBookSearchMode(patch.bookSearchMode)
+      ) {
+        delete patch.bookSearchMode
       }
 
       // Migrate the former boolean setting without changing the behavior

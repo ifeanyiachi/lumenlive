@@ -1,6 +1,7 @@
 import type {
   CollabContext,
   CollabPolicy,
+  CollabRole,
   DeviceRecord,
   EditDecision,
   GoLiveCategory,
@@ -8,7 +9,10 @@ import type {
   GoLiveRule,
   JoinDecision,
 } from "@/types/collab"
+import type { EditingRules } from "@/types/collab-session"
 import type { ScheduleItem, ServiceSchedule } from "@/types/schedule"
+
+import { DEFAULT_MEDIA_SYNC_MB } from "./media"
 
 /**
  * The collaboration permission rules. Every decision the host makes about a
@@ -101,6 +105,7 @@ export function createDefaultPolicy(
     goLive: { ...DEFAULT_GO_LIVE },
     approvalTimeout: { seconds: DEFAULT_APPROVAL_TIMEOUT_S, onTimeout: "deny" },
     urgentPushEnabled: false,
+    mediaSyncMaxMb: DEFAULT_MEDIA_SYNC_MB,
     devices: [],
   }
 }
@@ -166,11 +171,35 @@ export function canEdit(
   ctx: CollabContext
 ): EditDecision {
   if (device.blocked) return "deny"
-  if (device.role === "cohost") return "allow"
-  if (policy.editingMode === "host-only") return "deny"
-  if (device.role === "viewer") return "deny"
-  if (!ctx.isServiceLive) return "allow"
-  switch (policy.liveEditingMode) {
+  return canEditUnder(device.role, editingRulesFor(policy, ctx))
+}
+
+/** The part of the policy (and the moment) that editing depends on. */
+export function editingRulesFor(
+  policy: CollabPolicy,
+  ctx: CollabContext
+): EditingRules {
+  return {
+    mode: policy.editingMode,
+    liveMode: policy.liveEditingMode,
+    serviceLive: ctx.isServiceLive,
+  }
+}
+
+/**
+ * {@link canEdit} for a role under the given rules. The host broadcasts its
+ * {@link EditingRules}, so a collaborator (which never sees the host's full
+ * policy) can grey out its controls with the same logic.
+ */
+export function canEditUnder(
+  role: CollabRole,
+  rules: EditingRules
+): EditDecision {
+  if (role === "cohost") return "allow"
+  if (rules.mode === "host-only") return "deny"
+  if (role === "viewer") return "deny"
+  if (!rules.serviceLive) return "allow"
+  switch (rules.liveMode) {
     case "locked":
       return "deny"
     case "host-approves":

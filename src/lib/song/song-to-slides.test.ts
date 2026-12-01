@@ -7,6 +7,13 @@ import {
 } from "./song-to-slides"
 import type { Song, SongArrangement, SongSlideOptions } from "@/types/song"
 import type { Theme } from "@/types/theme"
+import type { SlideElement } from "@/types/slide"
+import { slideVideoSources } from "@/lib/slide-renderer/videos"
+import { BUILTIN_THEMES } from "@/lib/theme/builtins"
+import {
+  createDefaultShapeElement,
+  createDefaultTextElement,
+} from "@/lib/slide-defaults"
 
 /** Deterministic id generator so output is byte-comparable across runs. */
 function seededIds() {
@@ -402,6 +409,152 @@ describe("generateSlidesFromSong", () => {
   })
 })
 
+describe("generateSlidesFromSong — full theme layout", () => {
+  const s = song([
+    { id: "c", type: "chorus", label: "Chorus", lyrics: "c1\nc2" },
+  ])
+  const lyric = {
+    ...createDefaultTextElement(),
+    id: "lyrics-1",
+    role: "lyrics" as const,
+    text: "Verse lyrics here",
+    color: "#00ff00",
+  }
+  const backBar = { ...createDefaultShapeElement(), id: "bar" }
+  const logo = {
+    ...createDefaultTextElement(),
+    id: "logo",
+    text: "GRACE CHURCH",
+  }
+  // Authored z-order: bar behind the lyrics, logo in front.
+  const decorated: Theme = {
+    id: "custom-decorated",
+    name: "Decorated",
+    type: "song",
+    builtin: false,
+    pinned: false,
+    createdAt: 0,
+    updatedAt: 0,
+    resolution: { width: 1920, height: 1080 },
+    background: { type: "solid", color: "#111111" },
+    elements: [backBar, lyric, logo],
+  }
+  const opts = { ...OPTS, themeId: "custom-decorated" }
+
+  function gen(override: Partial<SongSlideOptions> = {}) {
+    return generateSlidesFromSong(
+      s,
+      arrangement(["c"]),
+      { ...opts, ...override },
+      seededIds(),
+      NOW,
+      [decorated]
+    )
+  }
+  const texts = (els: SlideElement[]) =>
+    els.map((e) => (e.type === "text" ? e.text : e.type))
+
+  it("keeps the theme's decorations in authored z-order around the lyrics", () => {
+    const [slide] = gen().slides
+    expect(texts(slide.elements)).toEqual(["shape", "c1\nc2", "GRACE CHURCH"])
+    expect((slide.elements[1] as { color: string }).color).toBe("#00ff00")
+  })
+
+  it("mints fresh, unique element ids and never mutates the theme", () => {
+    const before = structuredClone(decorated)
+    const deck = gen({ includeTitleSlide: true, includeBlankEndSlide: true })
+    const ids = deck.slides.flatMap((sl) => sl.elements.map((e) => e.id))
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids).not.toContain("bar")
+    expect(ids).not.toContain("logo")
+    expect(decorated).toEqual(before)
+  })
+
+  it("puts the title/author in the lyric slot on the title slide", () => {
+    const [title] = gen({ includeTitleSlide: true }).slides
+    expect(texts(title.elements)).toEqual([
+      "shape",
+      "Test Song",
+      "Ada Lovelace",
+      "GRACE CHURCH",
+    ])
+  })
+
+  it("keeps decorations (but no lyrics) on the blank end slide", () => {
+    const deck = gen({ includeBlankEndSlide: true })
+    const blank = deck.slides[deck.slides.length - 1]
+    expect(texts(blank.elements)).toEqual(["shape", "GRACE CHURCH"])
+  })
+
+  it("draws the section label on top of every theme element", () => {
+    const [slide] = gen({ showSectionLabels: true }).slides
+    expect(texts(slide.elements)).toEqual([
+      "shape",
+      "c1\nc2",
+      "GRACE CHURCH",
+      "Chorus",
+    ])
+  })
+
+  it("keeps decorations over a transparent background", () => {
+    const [slide] = gen({ transparentBackground: true }).slides
+    expect(slide.background).toEqual({ type: "transparent" })
+    expect(slide.elements).toHaveLength(3)
+  })
+
+  it("carries a video background and video element onto every slide", () => {
+    const clip = {
+      id: "clip",
+      type: "video",
+      videoUrl: "asset://loop.mp4",
+      objectFit: "cover",
+      opacity: 1,
+      borderRadius: 0,
+      muted: true,
+      loop: true,
+      x: 70,
+      y: 5,
+      width: 25,
+      height: 20,
+    } as SlideElement
+    const videoTheme: Theme = {
+      ...decorated,
+      id: "custom-video",
+      background: { type: "video", videoUrl: "asset://bg.mp4" },
+      elements: [lyric, clip],
+    }
+    const deck = generateSlidesFromSong(
+      song([
+        { id: "v", type: "verse", label: "Verse", lyrics: "a\nb\n\nc\nd" },
+      ]),
+      arrangement(["v"]),
+      {
+        ...OPTS,
+        themeId: "custom-video",
+        includeTitleSlide: true,
+        includeBlankEndSlide: true,
+      },
+      seededIds(),
+      NOW,
+      [videoTheme]
+    )
+    // Title, two lyric slides, blank — all on the same clips, which is what lets
+    // the output keep them playing (not restarting) from slide to slide.
+    expect(deck.slides).toHaveLength(4)
+    for (const slide of deck.slides) {
+      expect(slideVideoSources(slide).map((v) => v.url)).toEqual([
+        "asset://bg.mp4",
+        "asset://loop.mp4",
+      ])
+    }
+  })
+
+  it("renders lyrics alone for an unknown theme", () => {
+    const [slide] = gen({ themeId: "no-such-theme" }).slides
+    expect(texts(slide.elements)).toEqual(["c1\nc2"])
+  })
+})
+
 describe("resolveSongSlideOptions", () => {
   it("returns the defaults when there is no override", () => {
     expect(resolveSongSlideOptions(DEFAULT_SONG_SLIDE_OPTIONS)).toEqual(
@@ -451,4 +604,41 @@ describe("resolveSongSlideOptions", () => {
     expect(resolved.transition).toBe("dissolve")
     expect(resolved.transparentBackground).toBe(true)
   })
+})
+
+describe("generateSlidesFromSong — built-in parity", () => {
+  // Every built-in song theme is lyric-only, so carrying the whole theme layout
+  // (decorations + lyric slot) must leave their decks byte-identical to the old
+  // "background + lyric typography" output. The snapshot was captured against
+  // the pre-change generator.
+  const s = song([
+    { id: "v1", type: "verse", label: "Verse 1", lyrics: "a\nb\nc\nd\ne" },
+    { id: "c", type: "chorus", label: "Chorus", lyrics: "x\ny" },
+  ])
+  const songThemes = BUILTIN_THEMES.filter((t) => t.type === "song")
+  const grid: Partial<SongSlideOptions>[] = [
+    {},
+    { includeTitleSlide: true, includeBlankEndSlide: true },
+    { showSectionLabels: true, fontSize: 80 },
+    { transparentBackground: true, transition: "fade" },
+  ]
+
+  it("covers more than one built-in song theme", () => {
+    expect(songThemes.length).toBeGreaterThan(1)
+  })
+
+  for (const theme of songThemes) {
+    grid.forEach((override, i) => {
+      it(`${theme.id} / options #${i}`, () => {
+        const deck = generateSlidesFromSong(
+          s,
+          arrangement(["v1", "c"]),
+          { ...OPTS, ...override, themeId: theme.id },
+          seededIds(),
+          NOW
+        )
+        expect(JSON.stringify(deck)).toMatchSnapshot()
+      })
+    })
+  }
 })

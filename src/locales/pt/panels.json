@@ -39,6 +39,20 @@
     "slidesNoMatch": "Nenhum slide corresponde à pesquisa.",
     "versePlaceholder": "Pesquisar texto de versículo…",
     "quickNavPlaceholder": "Digite: J → João 3:16",
+    "picker": {
+      "book": "Livro",
+      "chapter": "Capítulo",
+      "verse": "Versículo",
+      "searchBook": "Pesquisar livros…",
+      "searchChapter": "Pesquisar capítulos…",
+      "searchVerse": "Pesquisar versículos…",
+      "noResults": "Nenhum resultado"
+    },
+    "mode": {
+      "label": "Estilo de pesquisa",
+      "dropdowns": "Escolher",
+      "dropdownsHint": "Escolher livro, capítulo e versículo em listas"
+    },
     "addToQueue": "Adicionar à fila",
     "alreadyInQueue": "Já está na fila",
     "addToSchedule": "Adicionar à programação",
@@ -145,7 +159,10 @@
     "loadFailed": "Não foi possível carregar esta mídia",
     "jumpTo": "Ir para {{time}}",
     "loop": "Repetir",
-    "setIn": "Definir ponto de entrada — o Ir ao vivo começa aqui"
+    "setIn": "Definir ponto de entrada — o Ir ao vivo começa aqui",
+    "play": "Reproduzir",
+    "pause": "Pausar",
+    "sync": "Sincronizar a pré-visualização e a tela ao vivo com a posição da saída"
   },
   "transcript": {
     "title": "Transcrição ao vivo",
@@ -156,6 +173,11 @@
     "starting": "Iniciando…",
     "startTitle": "Iniciar transcrição (T)",
     "start": "Iniciar transcrição",
-    "connection": { "connected": "Transcrição conectada", "connecting": "Conectando à transcrição", "disconnected": "Transcrição desconectada", "error": "Erro de conexão da transcrição" }
+    "connection": {
+      "connected": "Transcrição conectada",
+      "connecting": "Conectando à transcrição",
+      "disconnected": "Transcrição desconectada",
+      "error": "Erro de conexão da transcrição"
+    }
   }
 }

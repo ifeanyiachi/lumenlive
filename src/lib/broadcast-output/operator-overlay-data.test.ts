@@ -39,6 +39,7 @@ const {
   activeOverlayProps,
   activeAlertEntries,
   activeCountdownEntries,
+  activeOverlayThemes,
   overlaysNeedAnimation,
   drawOperatorOverlays,
 } = await import("./operator-overlay-data")
@@ -89,9 +90,25 @@ describe("overlay derivations", () => {
     const t = template()
     const entries = activeAlertEntries(
       [alert({ id: "a1" }), alert({ id: "a2", templateId: "gone" })],
-      [t]
+      [t],
+      []
     )
-    expect(entries).toEqual([{ alert: alert({ id: "a1" }), template: t }])
+    expect(entries).toEqual([
+      { alert: alert({ id: "a1" }), template: t, theme: undefined },
+    ])
+  })
+
+  it("activeAlertEntries resolves a themed template's overlay theme", () => {
+    const overlay = theme({ id: "ov", type: "overlay" })
+    const themed = template({ styleMode: "theme", themeId: "ov" })
+    const wrongType = template({ styleMode: "theme", themeId: "th" })
+    expect(
+      activeAlertEntries([alert()], [themed], [overlay, theme()])[0].theme
+    ).toBe(overlay)
+    // A countdown theme is not an overlay → falls back to the custom bar.
+    expect(
+      activeAlertEntries([alert()], [wrongType], [overlay, theme()])[0].theme
+    ).toBeUndefined()
   })
 
   it("activeCountdownEntries joins timers, resolves theme, drops orphans", () => {
@@ -107,16 +124,39 @@ describe("overlay derivations", () => {
     ])
   })
 
+  it("activeOverlayThemes lists each theme a live alert/countdown paints with once", () => {
+    const overlay = theme({ id: "ov", type: "overlay" })
+    const cd = theme()
+    const themed = template({ styleMode: "theme", themeId: "ov" })
+    const custom = template({ id: "plain" })
+    const themedTimer = timer({ styleMode: "theme", themeId: "th" })
+    const list = activeOverlayThemes({
+      activeAlerts: [
+        alert({ id: "a1" }),
+        alert({ id: "a2" }),
+        alert({ id: "a3", templateId: "plain" }),
+      ],
+      alertTemplates: [themed, custom],
+      activeCountdowns: [countdown()],
+      timers: [themedTimer],
+      themes: [overlay, cd],
+    })
+    expect(list).toEqual([overlay, cd])
+  })
+
   it("overlaysNeedAnimation is true for a marquee or any live countdown", () => {
     expect(overlaysNeedAnimation([prop({ type: "text" })], 0)).toBe(false)
     expect(overlaysNeedAnimation([prop({ type: "marquee" })], 0)).toBe(true)
     expect(overlaysNeedAnimation([prop({ type: "text" })], 1)).toBe(true)
+    // A playing video in an alert/countdown theme must keep moving.
+    expect(overlaysNeedAnimation([prop({ type: "text" })], 0, true)).toBe(true)
   })
 })
 
 describe("operator overlay op parity vs audience compositor", () => {
   const NOW = 4242
   const cache = new Map<string, HTMLImageElement>()
+  const videos = new Map<string, HTMLVideoElement>()
 
   // Store-shaped inputs shared by both surfaces.
   const props = [prop({ id: "on" }), prop({ id: "off", active: false })]
@@ -128,7 +168,7 @@ describe("operator overlay op parity vs audience compositor", () => {
 
   // The pre-assembled arrays the audience hands its painters (what the stores emit).
   const audienceProps = activeOverlayProps(props)
-  const audienceAlerts = activeAlertEntries(activeAlerts, templates)
+  const audienceAlerts = activeAlertEntries(activeAlerts, templates, themes)
   const audienceCountdowns = activeCountdownEntries(
     activeCountdowns,
     timers,
@@ -155,14 +195,23 @@ describe("operator overlay op parity vs audience compositor", () => {
         themes,
       },
       cache,
-      NOW
+      NOW,
+      videos
     )
 
     expect(calls.map((c) => c.fn)).toEqual(["props", "alerts", "countdowns"])
     const [p, a, c] = calls
     expect(p.args.slice(1)).toEqual([1920, 1080, audienceProps, cache, NOW])
-    expect(a.args.slice(1)).toEqual([1920, 1080, audienceAlerts])
-    expect(c.args.slice(1)).toEqual([1920, 1080, audienceCountdowns, NOW])
+    // Theme images/videos draw from the same caches the props/slides use.
+    expect(a.args.slice(1)).toEqual([1920, 1080, audienceAlerts, cache, videos])
+    expect(c.args.slice(1)).toEqual([
+      1920,
+      1080,
+      audienceCountdowns,
+      NOW,
+      cache,
+      videos,
+    ])
   })
 
   it("matches the audience compositor's overlay ops byte-for-byte (null layer filter)", async () => {
@@ -182,7 +231,8 @@ describe("operator overlay op parity vs audience compositor", () => {
         themes,
       },
       cache,
-      NOW
+      NOW,
+      videos
     )
     const operatorOps = calls.map((c) => ({ fn: c.fn, args: c.args.slice(1) }))
 
@@ -192,7 +242,7 @@ describe("operator overlay op parity vs audience compositor", () => {
       outputMode: "normal",
       stageData: null,
       imageCache: cache,
-      videoCache: new Map(),
+      videoCache: videos,
       layerFilter: null,
       clearForeground: false,
       activeMode: "slide",

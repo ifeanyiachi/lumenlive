@@ -10,6 +10,8 @@ import type { ScheduleItem, ServiceSchedule } from "@/types/schedule"
 
 import {
   canEdit,
+  canEditUnder,
+  editingRulesFor,
   canJoin,
   categoryForItem,
   clampApprovalTimeout,
@@ -449,5 +451,36 @@ describe("canJoin", () => {
         })
       )
     ).toEqual({ ok: false, reason: "blocked" })
+  })
+})
+
+describe("canEditUnder", () => {
+  it("agrees with canEdit for every role, mode and live state", () => {
+    const roles = ["viewer", "editor", "operator", "cohost"] as const
+    const modes = ["host-only", "collaborators"] as const
+    const liveModes = ["locked", "host-approves", "free"] as const
+    for (const role of roles)
+      for (const editingMode of modes)
+        for (const liveEditingMode of liveModes)
+          for (const isServiceLive of [false, true]) {
+            const policy = {
+              ...createDefaultPolicy("123456"),
+              editingMode,
+              liveEditingMode,
+            }
+            const device = {
+              deviceId: "d",
+              name: "d",
+              userName: null,
+              role,
+              urgentPush: false,
+              blocked: false,
+              lastSeenAt: null,
+            }
+            const ctx = { isServiceLive }
+            expect(canEditUnder(role, editingRulesFor(policy, ctx))).toBe(
+              canEdit(policy, device, ctx)
+            )
+          }
   })
 })

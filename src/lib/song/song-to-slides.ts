@@ -153,6 +153,42 @@ function textFrom(
   return { ...base, id: newId(), type: "text", text }
 }
 
+/**
+ * Lay generated content onto the song theme's full authored layout, so a song
+ * presents the *whole* look — logos, shapes, extra text — not just its
+ * background and lyric typography.
+ *
+ * Every theme element is cloned (fresh id) in its authored z-order, except the
+ * lyric template, whose slot is taken by `content` (the lyric/title/author
+ * elements built from it). Content therefore sits exactly where the author
+ * layered the placeholder: decorations drawn above it stay above. With no theme
+ * (unknown id) `content` stands alone; a theme with no usable template (not
+ * reachable through validation) gets its content on top of the decorations.
+ *
+ * A lyric-only theme — every built-in — yields exactly `content`, keeping those
+ * decks byte-identical to the pre-layout output (pinned by a parity snapshot).
+ */
+function onThemeLayout(
+  theme: Theme | undefined,
+  template: SlideTextElement | null,
+  content: SlideElement[],
+  newId: () => string
+): SlideElement[] {
+  if (!theme) return content
+  const out: SlideElement[] = []
+  let placed = false
+  for (const el of theme.elements) {
+    if (el === template) {
+      out.push(...content)
+      placed = true
+    } else {
+      out.push({ ...structuredClone(el), id: newId() })
+    }
+  }
+  if (!placed) out.push(...content)
+  return out
+}
+
 function makeSlide(
   name: string,
   background: SlideBackground,
@@ -175,13 +211,15 @@ function buildLyricSlide(
   section: SongSection,
   options: SongSlideOptions,
   background: SlideBackground,
+  theme: Theme | undefined,
   style: SlideTextElement | null,
   newId: () => string,
   now: number
 ): Slide {
   const lyric = textFrom(style, text, newId)
   if (options.fontSize !== null) lyric.fontSize = options.fontSize
-  const elements: SlideElement[] = [lyric]
+  const elements = onThemeLayout(theme, style, [lyric], newId)
+  // The section label is operator chrome, not part of the look: keep it topmost.
   if (options.showSectionLabels) {
     elements.push({
       ...createDefaultTextElement(),
@@ -205,6 +243,7 @@ function buildLyricSlide(
 function buildTitleSlide(
   song: Song,
   background: SlideBackground,
+  theme: Theme | undefined,
   style: SlideTextElement | null,
   newId: () => string,
   now: number
@@ -219,7 +258,7 @@ function buildTitleSlide(
   title.horizontalAlign = "center"
   title.verticalAlign = "middle"
 
-  const elements: SlideElement[] = [title]
+  const content: SlideElement[] = [title]
   if (song.authors.length > 0) {
     const author = textFrom(style, song.authors.join(", "), newId)
     author.x = 10
@@ -230,8 +269,9 @@ function buildTitleSlide(
     author.fontWeight = 400
     author.horizontalAlign = "center"
     author.verticalAlign = "middle"
-    elements.push(author)
+    content.push(author)
   }
+  const elements = onThemeLayout(theme, style, content, newId)
   return makeSlide("Title", background, elements, newId, now)
 }
 
@@ -253,7 +293,8 @@ export function generateSlidesFromSong(
   ])
   const themeBackground = songTheme?.background ?? FALLBACK_BACKGROUND
   // Transparent output replaces the theme background entirely (lyrics keyed over live
-  // video / NDI); the theme still supplies typography. The new Theme is a single slide
+  // video / NDI); the theme still supplies typography and its decoration elements
+  // (see `onThemeLayout`). The new Theme is a single slide
   // (no separate blank variant), so blanks reuse the same background.
   const transparent: SlideBackground = { type: "transparent" }
   const background = options.transparentBackground
@@ -266,7 +307,9 @@ export function generateSlidesFromSong(
   const slides: Slide[] = []
 
   if (options.includeTitleSlide) {
-    slides.push(buildTitleSlide(song, background, lyricStyle, newId, now))
+    slides.push(
+      buildTitleSlide(song, background, songTheme, lyricStyle, newId, now)
+    )
   }
 
   // Honour the arrangement order, skipping ids that no longer resolve to a
@@ -285,6 +328,7 @@ export function generateSlidesFromSong(
           section,
           options,
           background,
+          songTheme,
           lyricStyle,
           newId,
           now
@@ -294,7 +338,9 @@ export function generateSlidesFromSong(
   }
 
   if (options.includeBlankEndSlide) {
-    slides.push(makeSlide("Blank", blankBackground, [], newId, now))
+    // Blank clears the lyrics, not the look: the theme's decorations remain.
+    const decor = onThemeLayout(songTheme, lyricStyle, [], newId)
+    slides.push(makeSlide("Blank", blankBackground, decor, newId, now))
   }
 
   // Stamp the chosen transition on every slide; "cut" keeps the field absent

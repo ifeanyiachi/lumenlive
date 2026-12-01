@@ -67,9 +67,11 @@ export function hydratePresentations(): Promise<void> {
         if (saveTimer) clearTimeout(saveTimer)
         saveTimer = setTimeout(() => {
           saveTimer = null
-          pendingSave = pendingSave.then(() =>
-            savePresentations(usePresentationStore.getState().presentations)
-          )
+          pendingSave = pendingSave.then(async () => {
+            await savePresentations(
+              usePresentationStore.getState().presentations
+            )
+          })
         }, SAVE_DEBOUNCE_MS)
       }
     })

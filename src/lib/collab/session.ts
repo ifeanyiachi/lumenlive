@@ -20,6 +20,13 @@ import { isExcludedForService, type JoinLicence } from "./policy"
 /** The licence feature that unlocks collaboration (host and joiners alike). */
 export const COLLABORATION_FEATURE = "collaboration"
 
+/**
+ * The wire protocol version (`crates/collab/src/protocol.rs`
+ * `PROTOCOL_VERSION`). The relay enforces it; the app only uses it to label
+ * registry entries.
+ */
+export const COLLAB_PROTOCOL_VERSION = 2
+
 /** Default port the host tries first (falls back to any free port). */
 export const DEFAULT_COLLAB_PORT = 47613
 

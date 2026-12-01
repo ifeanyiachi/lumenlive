@@ -1,10 +1,12 @@
 import { create } from "zustand"
 import { load, type Store } from "@tauri-apps/plugin-store"
 import type { ServiceSchedule } from "@/types/schedule"
+import { detachSessionSchedules } from "@/lib/collab/merge"
 import type { ScheduleState, AddItemOptions } from "./schedule/types"
 import { createScheduleCrudSlice } from "./schedule/schedule-crud"
 import { createItemsSlice } from "./schedule/items"
 import { createNavigationSlice } from "./schedule/navigation"
+import { createHistorySlice } from "./schedule/history"
 
 // The store state/action interface and the cross-slice helpers now live under
 // `./schedule/*` so the store stays a thin composition. Re-exported here so
@@ -22,6 +24,7 @@ export const useScheduleStore = create<ScheduleState>()((...a) => ({
   ...createScheduleCrudSlice(...a),
   ...createItemsSlice(...a),
   ...createNavigationSlice(...a),
+  ...createHistorySlice(...a),
 }))
 
 // ── Persistence via tauri-plugin-store ──
@@ -50,7 +53,12 @@ export function hydrateSchedules(): Promise<void> {
         string | undefined
 
       if (schedules && Array.isArray(schedules) && schedules.length > 0) {
-        useScheduleStore.setState({ schedules })
+        // No collaboration session survives a restart: a schedule saved while
+        // following a host comes back as a plain local copy, not stuck
+        // read-only waiting for a host that isn't there.
+        useScheduleStore.setState({
+          schedules: detachSessionSchedules(schedules, null, Date.now()),
+        })
       }
       if (activeId) {
         useScheduleStore.setState({ activeScheduleId: activeId })

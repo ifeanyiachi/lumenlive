@@ -672,3 +672,108 @@ describe("schedule store per-service device exclusions", () => {
     expect(copy).not.toHaveProperty("excludedDeviceIds")
   })
 })
+
+describe("schedule store undo / redo", () => {
+  const header = (id: string): ScheduleItem => ({
+    id,
+    type: "header",
+    label: id,
+    order: 0,
+  })
+
+  let scheduleId = ""
+  const labels = () =>
+    useScheduleStore
+      .getState()
+      .schedules.find((s) => s.id === scheduleId)!
+      .items.map((i) => i.label)
+
+  beforeEach(() => {
+    vi.useRealTimers()
+    useScheduleStore.setState({
+      schedules: [],
+      activeScheduleId: null,
+      activeItemIndex: null,
+      selectedItemId: null,
+      undoHistory: {},
+    })
+    useSettingsStore.setState({ preventDuplicateScheduleItems: false })
+    scheduleId = useScheduleStore.getState().createSchedule("Sunday")
+    useScheduleStore.getState().setActiveSchedule(scheduleId)
+  })
+
+  it("undoes and redoes add, remove, rename and reorder", () => {
+    vi.useFakeTimers()
+    try {
+      const store = () => useScheduleStore.getState()
+      for (const id of ["a", "b", "c"]) {
+        store().addItem(scheduleId, header(id))
+        vi.advanceTimersByTime(1000)
+      }
+      store().reorderItem(scheduleId, 0, 2)
+      vi.advanceTimersByTime(1000)
+      store().removeItem(scheduleId, "c")
+      vi.advanceTimersByTime(1000)
+      store().renameSchedule(scheduleId, "Evening")
+      expect(labels()).toEqual(["b", "a"])
+
+      expect(store().undo(scheduleId)).toBe(true)
+      expect(store().getActiveSchedule()!.name).toBe("Sunday")
+      store().undo(scheduleId)
+      expect(labels()).toEqual(["b", "c", "a"])
+      store().undo(scheduleId)
+      expect(labels()).toEqual(["a", "b", "c"])
+      store().redo(scheduleId)
+      store().redo(scheduleId)
+      store().redo(scheduleId)
+      expect(labels()).toEqual(["b", "a"])
+      expect(store().getActiveSchedule()!.name).toBe("Evening")
+      expect(store().redo(scheduleId)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("treats one typing burst as one step", () => {
+    vi.useFakeTimers()
+    try {
+      const store = () => useScheduleStore.getState()
+      store().addItem(scheduleId, header("a"))
+      vi.advanceTimersByTime(1000)
+      for (const label of ["W", "We", "Wel"]) {
+        store().updateItem(scheduleId, "a", { label })
+        vi.advanceTimersByTime(50)
+      }
+      store().undo(scheduleId)
+      expect(labels()).toEqual(["a"])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps the live item on the same item across an undo", () => {
+    vi.useFakeTimers()
+    try {
+      const store = () => useScheduleStore.getState()
+      store().addItem(scheduleId, header("a"))
+      vi.advanceTimersByTime(1000)
+      store().insertItemAt(scheduleId, header("first"), 0)
+      useScheduleStore.setState({ activeItemIndex: 1 }) // "a" is live
+      store().undo(scheduleId) // removes "first"
+      expect(store().activeItemIndex).toBe(0)
+      expect(labels()).toEqual(["a"])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps a history per schedule and drops it with the schedule", () => {
+    const store = () => useScheduleStore.getState()
+    store().addItem(scheduleId, header("a"))
+    const other = store().createSchedule("Other")
+    expect(store().undo(other)).toBe(false)
+    expect(store().undoHistory[scheduleId]!.undo).toHaveLength(1)
+    store().deleteSchedule(scheduleId)
+    expect(store().undoHistory[scheduleId]).toBeUndefined()
+  })
+})

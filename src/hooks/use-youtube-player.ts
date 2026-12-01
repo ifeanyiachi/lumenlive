@@ -191,6 +191,10 @@ export function useYouTubePlayer(containerId: string) {
     [containerId, startPolling, stopPolling]
   )
 
+  // Direct handle for callers that must read the player's live position at the
+  // moment of a decision (output clock-following) rather than the 250ms-polled
+  // `state.currentTime`, which would also re-run their effects on every poll.
+  const getPlayer = useCallback(() => playerRef.current, [])
   const play = useCallback(() => playerRef.current?.playVideo(), [])
   const pause = useCallback(() => playerRef.current?.pauseVideo(), [])
   const togglePlay = useCallback(() => {
@@ -230,6 +234,7 @@ export function useYouTubePlayer(containerId: string) {
   return {
     state,
     loadVideo,
+    getPlayer,
     play,
     pause,
     togglePlay,

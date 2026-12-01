@@ -2,6 +2,8 @@ import type { CollabPolicy, CollabRole, DeviceRecord } from "@/types/collab"
 import type {
   AdminAction,
   AdminState,
+  EditRequest,
+  GoLiveRequest,
   JoinRequestEvent,
   PeerInfo,
 } from "@/types/collab-session"
@@ -12,7 +14,8 @@ import { isExcludedForService } from "./policy"
 
 /**
  * Co-hosts: collaborators trusted to run the session when the host is busy or
- * away. They answer join requests and manage devices from their own machine.
+ * away. They answer join, edit and go-live requests, and manage devices,
+ * from their own machine.
  * The host re-checks every co-host action here before applying it — the
  * collaborator's UI is only a convenience.
  *
@@ -71,6 +74,13 @@ export function parseAdminAction(raw: unknown): AdminAction | null {
         ? { type: "setExcluded", deviceId, excluded }
         : null
     }
+    case "approveEdit":
+    case "declineEdit":
+    case "approveLive":
+    case "declineLive": {
+      const requestId = str("requestId")
+      return requestId ? { type: raw.type, requestId } : null
+    }
     default:
       return null
   }
@@ -98,7 +108,14 @@ export function authorizeAdminAction(
   if (!actor || actor.blocked || actor.role !== "cohost") {
     return { ok: false, reason: "not-cohost" }
   }
-  if (action.type === "approve" || action.type === "decline") {
+  if (
+    action.type === "approve" ||
+    action.type === "decline" ||
+    action.type === "approveEdit" ||
+    action.type === "declineEdit" ||
+    action.type === "approveLive" ||
+    action.type === "declineLive"
+  ) {
     return { ok: true }
   }
   if (!canManageDevice(actor, findDevice(policy, action.deviceId))) {
@@ -114,15 +131,18 @@ export function authorizeAdminAction(
 }
 
 /**
- * What one co-host sees: devices waiting for approval and every known device,
- * each marked with whether this co-host may manage it.
+ * What one co-host sees: devices waiting for approval, edits waiting for
+ * approval (except its own), and every known device, each marked with whether
+ * this co-host may manage it.
  */
 export function buildAdminState(
   policy: CollabPolicy,
   peers: readonly Pick<PeerInfo, "deviceId" | "status">[],
   approvals: readonly JoinRequestEvent[],
   activeSchedule: ServiceSchedule | undefined,
-  actorDeviceId: string
+  actorDeviceId: string,
+  editRequests: readonly EditRequest[] = [],
+  liveRequests: readonly GoLiveRequest[] = []
 ): AdminState {
   const actor = findDevice(policy, actorDeviceId)
   const connected = new Set(
@@ -145,5 +165,21 @@ export function buildAdminState(
       connected: connected.has(d.deviceId),
       manageable: canManageDevice(actor, d),
     })),
+    editRequests: editRequests
+      .filter((r) => r.deviceId !== actorDeviceId)
+      .map((r) => ({
+        requestId: r.requestId,
+        name: r.name,
+        summary: r.summary,
+        expiresAt: r.expiresAt,
+      })),
+    liveRequests: liveRequests
+      .filter((r) => r.deviceId !== actorDeviceId)
+      .map((r) => ({
+        requestId: r.requestId,
+        name: r.name,
+        summary: r.summary,
+        expiresAt: r.expiresAt,
+      })),
   }
 }

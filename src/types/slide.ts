@@ -30,15 +30,14 @@ export interface ElementAnimation {
  * content flows into this element when the theme is presented:
  *
  * - `"lyrics"` — the current lyric lines of a song theme
- * - `"title"` — the sermon / announcement heading (authored at build time)
- * - `"points"` — the sermon points block (authored at build time)
- * - `"body"` — the announcement body (authored at build time)
+ * - `"title"` — an overlay's heading (e.g. an alert's title line)
+ * - `"body"` — an overlay's message (where a themed alert's text goes)
  *
  * Undefined for ordinary decorative text (the common case). Scripture and timer
  * placeholders stay dedicated element types because they render differently, not
  * just as styled text — only text placeholders carry a `role`.
  */
-export type TextPlaceholderRole = "lyrics" | "title" | "points" | "body"
+export type TextPlaceholderRole = "lyrics" | "title" | "body"
 
 export type TextBuildType = "none" | "line-by-line" | "word-by-word"
 

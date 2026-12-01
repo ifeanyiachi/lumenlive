@@ -6,7 +6,10 @@ describe("legacyThemeIdAlias", () => {
     expect(legacyThemeIdAlias("builtin-classic-dark")).toBe("builtin-scripture")
     expect(legacyThemeIdAlias("builtin-parchment")).toBe("builtin-scripture")
     expect(legacyThemeIdAlias("builtin-worship-night")).toBe("builtin-song")
-    expect(legacyThemeIdAlias("builtin-sermon-clean")).toBe("builtin-sermon")
+    // Sermon was retired as a type: its legacy and new built-ins fall back to scripture.
+    expect(legacyThemeIdAlias("builtin-sermon-clean")).toBe("builtin-scripture")
+    expect(legacyThemeIdAlias("builtin-sermon")).toBe("builtin-scripture")
+    expect(legacyThemeIdAlias("builtin-announcement")).toBe("builtin-scripture")
     expect(legacyThemeIdAlias("builtin-lower-third-dark")).toBe(
       "builtin-overlay"
     )

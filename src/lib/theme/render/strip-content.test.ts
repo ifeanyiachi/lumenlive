@@ -1,11 +1,7 @@
 import { describe, it, expect } from "vitest"
 import type { SlideElement } from "@/types/slide"
 import type { Theme } from "@/types/theme"
-import {
-  SCRIPTURE_BUILTIN,
-  SERMON_BUILTIN,
-  COUNTDOWN_BUILTIN,
-} from "../builtins"
+import { SCRIPTURE_BUILTIN, SONG_BUILTIN, COUNTDOWN_BUILTIN } from "../builtins"
 import { stripPlaceholderContent, stripThemeContent } from "./strip-content"
 
 describe("stripPlaceholderContent", () => {
@@ -22,9 +18,9 @@ describe("stripPlaceholderContent", () => {
   })
 
   it("blanks roled (placeholder) text elements", () => {
-    const stripped = stripPlaceholderContent(SERMON_BUILTIN.elements)
-    // Both sermon elements carry a placeholder role (title / points).
-    expect(stripped).toHaveLength(2)
+    const stripped = stripPlaceholderContent(SONG_BUILTIN.elements)
+    // The song look's only element is its `role:"lyrics"` placeholder.
+    expect(stripped).toHaveLength(1)
     for (const el of stripped) {
       expect(el.type).toBe("text")
       if (el.type === "text") expect(el.text).toBe("")

@@ -48,3 +48,19 @@ export function nativeLoopEnabled(
 ): boolean {
   return loopRequested(cfg) && !hasTrimBoundary(cfg)
 }
+
+/**
+ * Effective Loop switch for a schedule media item. An explicit `loop` always
+ * wins. When it was never set, videos loop by default (background/walk-in clips
+ * are the common case) — unless the operator picked a "When finished" action,
+ * which is an explicit choice we must not override. Audio and images never
+ * default to looping.
+ */
+export function scheduleItemLoops(
+  item: { loop?: boolean; endAction?: string },
+  mediaType: string | undefined
+): boolean {
+  if (item.loop !== undefined) return item.loop
+  if (item.endAction !== undefined) return false
+  return mediaType === "video"
+}

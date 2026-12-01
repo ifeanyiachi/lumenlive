@@ -32,15 +32,7 @@ export const REQUIRED_PLACEHOLDERS: Record<ThemeType, PlaceholderSpec[]> = {
   scripture: [{ kind: "scripture" }],
   song: [{ kind: "text", role: "lyrics" }],
   countdown: [{ kind: "timer" }],
-  sermon: [
-    { kind: "text", role: "title" },
-    { kind: "text", role: "points" },
-  ],
   overlay: [], // no required element; must have a transparent background.
-  announcement: [
-    { kind: "text", role: "title" },
-    { kind: "text", role: "body" },
-  ],
 }
 
 function hasPlaceholder(

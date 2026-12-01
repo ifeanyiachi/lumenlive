@@ -141,9 +141,7 @@
       "scripture": "Référence",
       "song": "Chant / paroles",
       "countdown": "Compte à rebours",
-      "sermon": "Sermon",
-      "overlay": "Superposition",
-      "announcement": "Annonce"
+      "overlay": "Superposition"
     }
   },
   "stageControls": {

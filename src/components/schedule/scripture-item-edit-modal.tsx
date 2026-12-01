@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import { MultiVerseEditModal } from "@/components/verse-edit/multi-verse-edit-modal"
+import { useItemEditLock } from "@/hooks/use-item-edit-lock"
 import { fetchChapter } from "@/services/bible-search-gateway"
 import { useBibleStore } from "@/stores/bible-store"
 import { useScheduleStore } from "@/stores/schedule-store"
@@ -95,7 +96,11 @@ export function ScriptureItemEditModal({
   scheduleId: string
 }) {
   const { t } = useTranslation("schedule")
+  const { t: tSettings } = useTranslation("settings")
   const translations = useBibleStore((s) => s.translations)
+  // Edits apply only on Save, so the lock is checked then: while someone else
+  // has this item open, saving would overwrite their work.
+  const lock = useItemEditLock(scheduleId, open ? (item?.id ?? null) : null)
   // Keyed by item id so verses from a previous item are never shown against a
   // newly-opened one (the async load resolves after the item prop changes).
   const [loaded, setLoaded] = useState<{
@@ -131,6 +136,12 @@ export function ScriptureItemEditModal({
       translationAbbreviation={abbr}
       initialSegmentFor={(verse) => storedSegmentFor(item, verse)}
       onSave={({ renderData, segmentById }) => {
+        if (lock.readOnly) {
+          toast.error(
+            tSettings("collaboration.lock.heldBy", { name: lock.holderName })
+          )
+          return
+        }
         const cachedText = renderData.segments.map((s) => s.text).join(" ")
         const updates: Partial<ScriptureScheduleItem> = { cachedText }
         if (isScriptureCollection(item) && item.collectionVerses) {

@@ -46,6 +46,26 @@ export function resolveMediaDisplay(params: {
   }
 }
 
+/** How close (s) to the out-point a clip counts as finished for {@link resumePosition}. */
+const END_EPSILON = 0.05
+
+/**
+ * Where a Play press should start the clip. A paused clip resumes in place
+ * (`null`); one that has reached its out-point (`trimEnd`, else the full
+ * duration) restarts from its in-point — otherwise Play on a finished clip
+ * would do nothing (or, at a trimmed end, immediately re-hit the end handler).
+ */
+export function resumePosition(
+  position: number,
+  duration: number,
+  trimStart?: number,
+  trimEnd?: number
+): number | null {
+  const end = trimEnd ?? duration
+  if (end > 0 && position >= end - END_EPSILON) return trimStart ?? 0
+  return null
+}
+
 /** Whether a live stream is effectively at its live edge (within `tolerance`s). */
 export function isAtLiveEdge(
   isLive: boolean,

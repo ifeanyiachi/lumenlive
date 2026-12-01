@@ -7,8 +7,12 @@
 
 import {
   preloadImage,
+  preloadSlideAssets,
   ASSET_REVEAL_FALLBACK_MS,
 } from "@/lib/broadcast-output/asset-cache"
+import type { Theme } from "@/types/theme"
+import { ensureVideo, slideVideoSources } from "@/lib/slide-renderer/videos"
+import { refreshVideoPlayback } from "../video-playback"
 import { safeFileSrc } from "@/lib/media/safe-file-src"
 import {
   listenOutputEvent,
@@ -22,8 +26,54 @@ export function registerOverlayListeners(
   rt: OutputRuntime,
   renderLoop: RenderLoop
 ): EventDisposer {
+  // A themed alert/countdown's images (image elements, image background) load
+  // into the shared image cache the overlay painters read; each one repaints as
+  // it lands. Already-cached urls are a no-op, so re-announces cost nothing.
+  const preloadThemeImages = (theme: Theme | undefined) => {
+    if (!theme) return
+    preloadSlideAssets(theme, rt.imageCacheRef.current, () => {
+      rt.draw()
+      rt.pushNdiBurst()
+    })
+  }
+
+  // Videos in the themes of live alerts/countdowns (a looping logo, a video
+  // countdown background). Re-run after every change to either set: loads and
+  // plays what is now needed (continuing anything already playing), pauses what
+  // only the overlays used, and keeps a per-frame redraw going while any plays —
+  // an alert is otherwise drawn once, which would freeze its video.
+  const syncOverlayVideos = () => {
+    const themes: Theme[] = []
+    for (const a of rt.activeAlerts.current) if (a.theme) themes.push(a.theme)
+    for (const c of rt.activeCountdowns.current)
+      if (c.theme) themes.push(c.theme)
+    const sources = slideVideoSources(...themes)
+    const cache = rt.videoCacheRef.current
+    const usage = rt.videoUsageRef.current
+    const previous = usage.set(
+      "overlays",
+      sources.map((src) => src.url)
+    )
+    refreshVideoPlayback(rt)
+    for (const src of sources) {
+      ensureVideo(cache, src, {
+        restart: !previous.has(src.url),
+        crossOrigin: true,
+        shouldPlay: () => usage.isPlaying(src.url),
+        onReady: () => {
+          rt.draw()
+          rt.pushNdiBurst()
+        },
+      })
+    }
+    if (sources.length > 0) renderLoop.activate("overlayVideo")
+    else renderLoop.deactivate("overlayVideo")
+  }
+
   const unlistenAlert = listenOutputEvent(BROADCAST_EVENTS.alert, (event) => {
     rt.activeAlerts.current = [...rt.activeAlerts.current, event.payload]
+    preloadThemeImages(event.payload.theme)
+    syncOverlayVideos()
     rt.logDebug("Received broadcast:alert", {
       message: event.payload.alert.message,
     })
@@ -37,6 +87,7 @@ export function registerOverlayListeners(
       rt.activeAlerts.current = rt.activeAlerts.current.filter(
         (a) => a.alert.id !== event.payload.alertId
       )
+      syncOverlayVideos()
       rt.logDebug("Received broadcast:alert-dismiss", {
         alertId: event.payload.alertId,
       })
@@ -49,6 +100,7 @@ export function registerOverlayListeners(
     BROADCAST_EVENTS.alertDismissAll,
     () => {
       rt.activeAlerts.current = []
+      syncOverlayVideos()
       rt.logDebug("Received broadcast:alert-dismiss-all")
       rt.draw()
       rt.pushNdiBurst()
@@ -76,6 +128,8 @@ export function registerOverlayListeners(
         ...rt.activeCountdowns.current,
         event.payload,
       ]
+      preloadThemeImages(event.payload.theme)
+      syncOverlayVideos()
       rt.logDebug("Received broadcast:countdown", {
         label: event.payload.timer.label,
       })
@@ -90,6 +144,8 @@ export function registerOverlayListeners(
       rt.activeCountdowns.current = rt.activeCountdowns.current.map((c) =>
         c.countdown.id === event.payload.countdown.id ? event.payload : c
       )
+      preloadThemeImages(event.payload.theme)
+      syncOverlayVideos()
       rt.logDebug("Received broadcast:countdown-update", {
         label: event.payload.timer.label,
         state: event.payload.countdown.state,
@@ -105,6 +161,8 @@ export function registerOverlayListeners(
     BROADCAST_EVENTS.countdownSync,
     (event) => {
       rt.activeCountdowns.current = event.payload.items
+      for (const item of event.payload.items) preloadThemeImages(item.theme)
+      syncOverlayVideos()
       rt.logDebug("Received broadcast:countdown-sync", {
         count: event.payload.items.length,
       })
@@ -118,6 +176,7 @@ export function registerOverlayListeners(
       rt.activeCountdowns.current = rt.activeCountdowns.current.filter(
         (c) => c.countdown.id !== event.payload.countdownId
       )
+      syncOverlayVideos()
       rt.logDebug("Received broadcast:countdown-dismiss", {
         countdownId: event.payload.countdownId,
       })
@@ -130,6 +189,7 @@ export function registerOverlayListeners(
     BROADCAST_EVENTS.countdownDismissAll,
     () => {
       rt.activeCountdowns.current = []
+      syncOverlayVideos()
       rt.logDebug("Received broadcast:countdown-dismiss-all")
       rt.draw()
       rt.pushNdiBurst()

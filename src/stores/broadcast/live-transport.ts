@@ -15,6 +15,7 @@ import { toWebContentPayload } from "@/lib/broadcast/web-payload"
 import type { BroadcastState, BroadcastSource } from "./types"
 import { clearWebOutputs, emitVisibility } from "./internals"
 import { notifyTakeBlocked } from "./take-blocked"
+import { liveIntercept } from "../live-intercept"
 
 // Monotonic counter stamped onto each presented LiveWeb so re-presenting the
 // same video produces a distinct object identity for the preview to remount on.
@@ -42,6 +43,7 @@ export type LiveTransportSlice = Pick<
   | "previewSource"
   | "previewPending"
   | "mediaTakeNonce"
+  | "monitorSyncNonce"
   | "mediaTransport"
   | "webTransport"
   | "broadcastSource"
@@ -54,6 +56,9 @@ export type LiveTransportSlice = Pick<
   | "baseBackground"
   | "setLive"
   | "takeToLive"
+  | "takeVerseLive"
+  | "restoreOutput"
+  | "setVisibility"
   | "setLiveVerse"
   | "setLiveSlide"
   | "setLiveMedia"
@@ -76,6 +81,7 @@ export type LiveTransportSlice = Pick<
   | "setMediaTransport"
   | "sendWebTransport"
   | "setWebTransport"
+  | "syncMonitors"
   | "nextVersePage"
   | "prevVersePage"
 >
@@ -172,6 +178,7 @@ export const createLiveTransportSlice: StateCreator<
     previewSource: null,
     previewPending: false,
     mediaTakeNonce: 0,
+    monitorSyncNonce: 0,
     mediaTransport: null,
     webTransport: null,
     broadcastSource: null,
@@ -184,6 +191,7 @@ export const createLiveTransportSlice: StateCreator<
     baseBackground: null,
 
     setLive: (isLive) => {
+      if (liveIntercept()?.setOnAir(isLive)) return
       set({ isLive })
       if (!isLive) {
         // Going off-air clears any pending stage so the next go-live starts clean.
@@ -198,6 +206,8 @@ export const createLiveTransportSlice: StateCreator<
     takeToLive: () => {
       const s = get()
       if (!s.previewPending) return null
+      // Following a collaboration host: the take becomes a request to it.
+      if (liveIntercept()?.take(s)) return null
       // Scripture-first gating: Free may stage and preview any content but send
       // only a verse to the audience. Enforced here — the single live-push choke
       // point — so no entry path (Take button, Enter, schedule auto-advance,
@@ -214,6 +224,44 @@ export const createLiveTransportSlice: StateCreator<
       else if (s.previewSlide) commitSlideLive(s.previewSlide, s.previewSource)
       else commitVerseLive(s.previewVerse, s.previewSource)
       return null
+    },
+    takeVerseLive: (verse, source) => commitVerseLive(verse, source),
+    restoreOutput: (o) => {
+      const hadWeb = get().liveWeb !== null
+      set({
+        ...clearedLiveFields(),
+        isLive: o.onAir,
+        blackout: o.blackout,
+        clearForeground: o.clear,
+        ...(o.blackout || o.clear ? { showLogo: false } : {}),
+        liveVerse: o.verse,
+        liveVersePages: o.versePages,
+        liveVersePageIndex: o.versePageIndex,
+        liveSlide: o.slide,
+        liveMedia: o.media,
+        liveWeb: o.web,
+      })
+      if (hadWeb && !o.web) clearWebOutputs(get().outputs)
+      get().syncBroadcastOutput()
+      if (o.web) get().syncWebOutput()
+    },
+    setVisibility: ({ blackout, clear }) => {
+      const s = get()
+      if (blackout !== undefined && blackout !== s.blackout) {
+        set(
+          blackout
+            ? { blackout: true, clearForeground: false, showLogo: false }
+            : { blackout: false }
+        )
+      }
+      if (clear !== undefined && clear !== get().clearForeground) {
+        set(
+          clear
+            ? { clearForeground: true, blackout: false, showLogo: false }
+            : { clearForeground: false }
+        )
+      }
+      emitVisibility(get)
     },
     setLiveVerse: (verse, source) => {
       // Always stage into the preview (clearing the other preview kinds) so the
@@ -367,6 +415,7 @@ export const createLiveTransportSlice: StateCreator<
     // pressing the active one again returns to normal.
     toggleBlackout: () => {
       const on = !get().blackout
+      if (liveIntercept()?.visibility({ blackout: on })) return
       set(
         on
           ? { blackout: true, clearForeground: false, showLogo: false }
@@ -376,6 +425,7 @@ export const createLiveTransportSlice: StateCreator<
     },
     toggleClearForeground: () => {
       const on = !get().clearForeground
+      if (liveIntercept()?.visibility({ clear: on })) return
       set(
         on
           ? { clearForeground: true, blackout: false, showLogo: false }
@@ -423,6 +473,9 @@ export const createLiveTransportSlice: StateCreator<
       })
     },
     setWebTransport: (webTransport) => set({ webTransport }),
+    // Local-only: the output is the clock and is never moved by a sync. The
+    // monitors snap to its last echo, projected to now (see playback-sync).
+    syncMonitors: () => set({ monitorSyncNonce: get().monitorSyncNonce + 1 }),
     nextVersePage: () => {
       const s = get()
       if (!s.liveVersePages) return false

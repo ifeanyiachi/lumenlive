@@ -1,3 +1,4 @@
+import type { LiveOutputState } from "@/types/collab-session"
 import type {
   VerseRenderData,
   StageDisplayConfig,
@@ -73,6 +74,12 @@ export interface BroadcastState {
    * bump it, so they still adjust the live clip without restarting it.
    */
   mediaTakeNonce: number
+  /**
+   * Bumped by {@link BroadcastState.syncMonitors}. The operator monitors
+   * (Program preview + Live display) watch it and hard-snap to the output's
+   * projected position, skipping the gradual drift correction.
+   */
+  monitorSyncNonce: number
   mediaTransport: MediaTransportState | null
   webTransport: WebTransportState | null
   broadcastSource: BroadcastSource
@@ -176,6 +183,19 @@ export interface BroadcastState {
    * so the caller can raise an upgrade prompt. See {@link requiredLiveFeature}.
    */
   takeToLive: () => string | null
+  /**
+   * Collaboration (host): put a collaborator's verse straight on the output,
+   * leaving the operator's staged preview alone. Scripture is never gated.
+   */
+  takeVerseLive: (verse: VerseRenderData, source?: BroadcastSource) => void
+  /**
+   * Put the audience output back to a captured state (`lib/collab/live`
+   * `captureOutput`): the host's "undo push", and a collaborator mirroring
+   * the host's output on its stage monitor.
+   */
+  restoreOutput: (output: LiveOutputState) => void
+  /** Set blank/clear to a value (not a toggle), for collaborators' requests. */
+  setVisibility: (change: { blackout?: boolean; clear?: boolean }) => void
   setLiveVerse: (
     verse: VerseRenderData | null,
     source?: BroadcastSource
@@ -239,6 +259,8 @@ export interface BroadcastState {
     opts?: { position?: number; muted?: boolean }
   ) => void
   setWebTransport: (transport: WebTransportState | null) => void
+  /** Snap every operator monitor to the live output's current position now. */
+  syncMonitors: () => void
   setMediaLayer: (layer: MediaLayerState | null) => void
   toggleMediaLayer: () => void
   syncMediaLayer: () => void

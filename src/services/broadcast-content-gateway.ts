@@ -179,6 +179,12 @@ export interface DisplayConfigPayload {
 export interface AlertPayload {
   alert: ActiveAlert
   template: AlertTemplate
+  /**
+   * The overlay theme a themed template renders with, resolved on the emit side
+   * so the output window never reaches into the themes store (as countdowns do).
+   * Absent for custom-styled alerts or a missing theme.
+   */
+  theme?: Theme
 }
 
 export interface AlertDismissPayload {
@@ -243,6 +249,8 @@ export interface MediaProgressPayload {
   duration: number
   playing: boolean
   ended: boolean
+  /** Wall-clock ms (`Date.now()`) the position was sampled. */
+  sentAt: number
 }
 
 export interface WebProgressPayload {
@@ -251,6 +259,8 @@ export interface WebProgressPayload {
   playing: boolean
   isLive: boolean
   liveEdge: number
+  /** Wall-clock ms (`Date.now()`) the position was sampled. */
+  sentAt: number
 }
 
 /** Reverse events keyed by wire name → payload type. */

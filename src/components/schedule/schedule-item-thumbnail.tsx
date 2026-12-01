@@ -14,6 +14,10 @@ import {
   scriptureElementToVerseStyle,
   type ScriptureRenderPayload,
 } from "@/lib/slide-renderer"
+import {
+  ensureSlideVideoFrames,
+  getSlideVideoFrameCache,
+} from "@/lib/slide-video-frame-cache"
 import { getSlideImageCache, ensureSlideImages } from "@/lib/slide-image-cache"
 import { useThemesStore } from "@/stores/themes"
 import { buildThemeRegistry } from "@/lib/theme/registry"
@@ -191,14 +195,21 @@ export const ScheduleItemThumbnail = memo(function ScheduleItemThumbnail({
         const si = item as SlideScheduleItem
         const slide = presentation?.slides[si.slideIndex]
         if (slide) {
-          renderSlide(ctx, slide, w, h, getSlideImageCache(), undefined, {
-            frameTime: performance.now(),
-          })
+          renderSlide(
+            ctx,
+            slide,
+            w,
+            h,
+            getSlideImageCache(),
+            getSlideVideoFrameCache(),
+            { frameTime: performance.now() }
+          )
           if (slide.background.type === "image" && slide.background.imageUrl) {
             ensureSlideImages(slide.background.imageUrl, () =>
               drawRef.current()
             )
           }
+          ensureSlideVideoFrames(slide, () => drawRef.current())
         } else {
           ctx.fillStyle = THUMB.faint
           ctx.font = `16px ${fonts.sans}`
@@ -254,9 +265,16 @@ export const ScheduleItemThumbnail = memo(function ScheduleItemThumbnail({
       }
       case "song": {
         if (songSlide) {
-          renderSlide(ctx, songSlide, w, h, getSlideImageCache(), undefined, {
-            frameTime: performance.now(),
-          })
+          renderSlide(
+            ctx,
+            songSlide,
+            w,
+            h,
+            getSlideImageCache(),
+            getSlideVideoFrameCache(),
+            { frameTime: performance.now() }
+          )
+          ensureSlideVideoFrames(songSlide, () => drawRef.current())
           break
         }
         ctx.fillStyle = THUMB.surface

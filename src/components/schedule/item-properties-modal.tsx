@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { PlusIcon } from "lucide-react"
 import { ItemPropertiesContent } from "@/components/schedule/item-properties-panel"
+import { EditLockBanner } from "@/components/collab/edit-lock"
+import { useItemEditLock } from "@/hooks/use-item-edit-lock"
 import { getTypeLabels } from "@/components/schedule/schedule-utils"
 import { useScheduleStore } from "@/stores/schedule-store"
 import { useMediaStore } from "@/stores/media-store"
@@ -53,6 +55,14 @@ export function ItemPropertiesModal({
     return schedule?.items.find((i) => i.id === itemSnapshot.id) ?? null
   })
 
+  // In a collaboration session, an open editor holds the item's edit lock;
+  // while someone else holds it, this one is read-only. A placeholder being
+  // added is nobody else's yet, so "add" mode doesn't lock.
+  const lock = useItemEditLock(
+    scheduleId,
+    open && mode === "edit" ? (itemSnapshot?.id ?? null) : null
+  )
+
   const item = liveItem ?? itemSnapshot
   if (!item) return null
 
@@ -82,14 +92,26 @@ export function ItemPropertiesModal({
               : t("properties.editTitle")}
           </DialogTitle>
         </DialogHeader>
+        <EditLockBanner
+          holderName={lock.holderName}
+          canTakeOver={lock.canTakeOver}
+          onTakeOver={lock.takeOver}
+        />
         <ScrollArea className="max-h-[60vh] min-w-0 overflow-hidden">
-          <ItemPropertiesContent
-            item={item}
-            scheduleId={scheduleId}
-            stagingMode={isAdd}
-            onStagedExtras={isAdd ? handleStagedExtras : undefined}
-            onStagedMediaImports={isAdd ? handleStagedMediaImports : undefined}
-          />
+          <fieldset
+            disabled={lock.readOnly}
+            className="m-0 min-w-0 border-0 p-0 disabled:opacity-60"
+          >
+            <ItemPropertiesContent
+              item={item}
+              scheduleId={scheduleId}
+              stagingMode={isAdd}
+              onStagedExtras={isAdd ? handleStagedExtras : undefined}
+              onStagedMediaImports={
+                isAdd ? handleStagedMediaImports : undefined
+              }
+            />
+          </fieldset>
         </ScrollArea>
         {isAdd && (
           <DialogFooter>

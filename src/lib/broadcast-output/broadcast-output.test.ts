@@ -17,6 +17,7 @@ import type {
 } from "@/types/alert"
 import type { BroadcastProp } from "@/types/broadcast"
 import type { Theme } from "@/types/theme"
+import { COUNTDOWN_BUILTIN, OVERLAY_BUILTIN } from "@/lib/theme/builtins"
 
 /** Recording 2D context: records method names + fillText strings; measureText
  *  returns a length-proportional width. */
@@ -78,6 +79,107 @@ describe("overlay painters", () => {
     drawAlertOverlay(r.ctx, 1920, 1080, [{ alert, template }])
     expect(r.calls).toContain("fillRect")
     expect(r.texts).toContain("Fire drill")
+  })
+
+  it("drawAlertOverlay paints a themed alert through its overlay theme", () => {
+    const alert = { id: "themed", message: "Parents of #42" } as ActiveAlert
+    const template = {
+      name: "Nursery Call",
+      style: "lower-third",
+      position: "bottom",
+      backgroundColor: "#dc2626",
+      textColor: "#fff",
+      fontSize: 40,
+    } as unknown as AlertTemplate
+    const custom = recordingCtx()
+    drawAlertOverlay(custom.ctx, 1920, 1080, [{ alert, template }])
+    const themed = recordingCtx()
+    drawAlertOverlay(themed.ctx, 1920, 1080, [
+      { alert, template, theme: OVERLAY_BUILTIN },
+    ])
+    // The custom bar is a full-width fillRect; the theme draws its own shapes.
+    expect(custom.calls).toContain("fillRect")
+    expect(themed.calls).not.toContain("fillRect")
+    expect(themed.texts.join(" ")).toContain("Parents of #42")
+    expect(themed.texts.join(" ")).toContain("Nursery Call")
+  })
+
+  it("themed alerts and countdowns draw their images from the passed cache", () => {
+    const LOGO = "asset://logo.png"
+    const withLogo = (base: Theme): Theme => ({
+      ...base,
+      elements: [
+        ...base.elements,
+        {
+          id: "logo",
+          type: "image",
+          imageUrl: LOGO,
+          objectFit: "contain",
+          opacity: 1,
+          borderRadius: 0,
+          x: 80,
+          y: 5,
+          width: 15,
+          height: 15,
+        } as Theme["elements"][number],
+      ],
+    })
+    const overlay = withLogo(OVERLAY_BUILTIN)
+    // Solid ground: the recording context can't build the built-in's gradient.
+    const cdTheme: Theme = {
+      ...withLogo(COUNTDOWN_BUILTIN),
+      background: { type: "solid", color: "#000000" },
+    }
+    const cache = new Map([[LOGO, {} as HTMLImageElement]])
+    const alert = { id: "img-alert", message: "Hi" } as ActiveAlert
+    const template = { name: "T" } as AlertTemplate
+    const countdown = {
+      id: "img-cd",
+      timerId: "t",
+      mode: "duration",
+      startedAt: 0,
+      durationSeconds: 60,
+      state: "running",
+    } as unknown as ActiveCountdown
+    const timer = {
+      id: "t",
+      format: "mm:ss",
+      endAction: "none",
+    } as unknown as CountdownTimer
+
+    const drawn = (paint: (ctx: CanvasRenderingContext2D) => void) => {
+      const r = recordingCtx()
+      paint(r.ctx)
+      return r.calls.includes("drawImage")
+    }
+    expect(
+      drawn((ctx) =>
+        drawAlertOverlay(ctx, 1920, 1080, [{ alert, template, theme: overlay }])
+      )
+    ).toBe(false)
+    expect(
+      drawn((ctx) =>
+        drawAlertOverlay(
+          ctx,
+          1920,
+          1080,
+          [{ alert, template, theme: overlay }],
+          cache
+        )
+      )
+    ).toBe(true)
+    expect(
+      drawn((ctx) =>
+        drawCountdownOverlay(
+          ctx,
+          1920,
+          1080,
+          [{ countdown, timer, theme: cdTheme }],
+          1000,
+          cache
+        )
+      )
+    ).toBe(true)
   })
 
   it("drawAlertOverlay bar geometry stays byte-identical to the inline formula", () => {
@@ -212,7 +314,8 @@ describe("overlay painters", () => {
       backgroundColor: "#000",
       textColor: "#fff",
       showLabel: true,
-      label: "Starting Soon",
+      label: "Pre-service",
+      displayText: "Starting Soon",
       endAction: "flash",
     } as CountdownTimer
     const r = recordingCtx()
@@ -223,6 +326,8 @@ describe("overlay painters", () => {
     expect(r.calls).toContain("stroke")
     expect(r.texts).toContain("00:50")
     expect(r.texts).toContain("Starting Soon")
+    // The timer's name is private to the operator.
+    expect(r.texts).not.toContain("Pre-service")
   })
 
   it("drawCountdownOverlay renders through a countdown theme when supplied", () => {
@@ -243,7 +348,8 @@ describe("overlay painters", () => {
       backgroundColor: "#000",
       textColor: "#fff",
       showLabel: true,
-      label: "STARTING SOON",
+      label: "Pre-service",
+      displayText: "STARTING SOON",
       endAction: "flash",
       styleMode: "theme",
     } as CountdownTimer

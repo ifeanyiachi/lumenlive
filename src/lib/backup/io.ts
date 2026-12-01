@@ -12,7 +12,9 @@ import { useBroadcastStore } from "@/stores/broadcast-store"
 import { usePresentationStore } from "@/stores/presentation-store"
 import { useSongStore } from "@/stores/song-store"
 import { useScheduleStore } from "@/stores/schedule-store"
+import { restorableSchedules } from "@/lib/collab/merge"
 import { useCountdownStore } from "@/stores/countdown-store"
+import { withDisplayText } from "@/lib/countdown/display-text"
 import { useAlertStore } from "@/stores/alert-store"
 import { useWebStore } from "@/stores/web-store"
 import { safeFileSrc } from "@/lib/media/safe-file-src"
@@ -226,12 +228,16 @@ function applyRestore(parsed: ParsedBackup): void {
   }
   if (parsed.schedules.length > 0) {
     useScheduleStore.setState((s) => ({
-      schedules: mergeById(s.schedules, parsed.schedules),
+      schedules: mergeById(
+        s.schedules,
+        restorableSchedules(s.schedules, parsed.schedules, Date.now())
+      ),
     }))
   }
   if (parsed.countdownTimers.length > 0) {
     useCountdownStore.setState((s) => ({
-      timers: mergeById(s.timers, parsed.countdownTimers),
+      // Older backups predate on-screen text; upgrade them like a hydrate.
+      timers: mergeById(s.timers, parsed.countdownTimers.map(withDisplayText)),
     }))
   }
   if (parsed.alertTemplates.length > 0) {

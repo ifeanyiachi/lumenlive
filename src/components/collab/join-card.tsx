@@ -199,7 +199,9 @@ export function JoinCard({ entitled }: { entitled: boolean }) {
           disabled={!canJoin}
           onClick={() =>
             target &&
-            void useCollabSessionStore.getState().join(target, joinCode)
+            void useCollabSessionStore
+              .getState()
+              .join(target, joinCode, selected ?? undefined)
           }
         >
           {t("collaboration.join.join")}

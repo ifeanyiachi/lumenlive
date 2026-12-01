@@ -122,6 +122,12 @@ export function normalizePolicy(
       ),
     },
     urgentPushEnabled: bool(raw.urgentPushEnabled, defaults.urgentPushEnabled),
+    mediaSyncMaxMb:
+      typeof raw.mediaSyncMaxMb === "number" &&
+      Number.isInteger(raw.mediaSyncMaxMb) &&
+      raw.mediaSyncMaxMb >= 0
+        ? raw.mediaSyncMaxMb
+        : defaults.mediaSyncMaxMb,
     devices,
   }
 }

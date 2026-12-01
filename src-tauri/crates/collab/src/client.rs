@@ -19,6 +19,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::protocol::{ClientMsg, HostMsg, PROTOCOL_VERSION};
 use crate::tls::{fingerprint_of, pinned_client_config, Pin, SERVER_NAME};
+use crate::transfer::{FileEvent, FileMsg, Transfers};
 use crate::ws_config;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
@@ -57,11 +58,13 @@ pub enum Disconnect {
 
 /// Callbacks into the app.
 pub trait ClientEvents: Send + Sync + 'static {
-    /// TLS is up with the host whose full certificate fingerprint is given
-    /// (so the app can remember it for next time).
-    fn connected(&self, fingerprint_hex: String);
+    /// TLS is up with the host at `addr`, whose full certificate fingerprint
+    /// is given (so the app can remember both, and reconnect there later).
+    fn connected(&self, fingerprint_hex: String, addr: SocketAddr);
     fn message(&self, msg: HostMsg);
     fn disconnected(&self, reason: Disconnect);
+    /// Media sync with the host (see `transfer`).
+    fn file_event(&self, event: FileEvent);
 }
 
 enum Command {
@@ -77,6 +80,36 @@ impl ClientHandle {
     /// Send a co-host admin action to the host.
     pub fn send_admin(&self, action: serde_json::Value) {
         let _ = self.tx.send(Command::Send(ClientMsg::Admin { action }));
+    }
+
+    /// Send a schedule edit for the host to check and apply.
+    pub fn send_op(&self, payload: serde_json::Value) {
+        let _ = self.tx.send(Command::Send(ClientMsg::Op { payload }));
+    }
+
+    /// Tell the host what this collaborator is viewing and editing.
+    pub fn send_presence(&self, payload: serde_json::Value) {
+        let _ = self.tx.send(Command::Send(ClientMsg::Presence { payload }));
+    }
+
+    /// Ask the host to put something on its output.
+    pub fn send_live(&self, payload: serde_json::Value) {
+        let _ = self.tx.send(Command::Send(ClientMsg::Live { payload }));
+    }
+
+    /// Ask the host to accept a file into its shared folder.
+    pub fn send_upload(&self, payload: serde_json::Value) {
+        let _ = self.tx.send(Command::Send(ClientMsg::Upload { payload }));
+    }
+
+    /// Ask the host for previews of shared-folder files.
+    pub fn send_thumbs(&self, payload: serde_json::Value) {
+        let _ = self.tx.send(Command::Send(ClientMsg::Thumbs { payload }));
+    }
+
+    /// Send a file-transfer message to the host.
+    pub fn send_file(&self, msg: FileMsg) {
+        let _ = self.tx.send(Command::Send(ClientMsg::File { msg }));
     }
 
     pub fn leave(&self) {
@@ -97,10 +130,11 @@ pub fn connect(
     pin: Pin,
     params: JoinParams,
     events: Arc<dyn ClientEvents>,
+    transfers: Arc<Transfers>,
 ) -> ClientHandle {
     let (tx, rx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
-        let reason = run(addr, pin, params, events.clone(), rx).await;
+        let reason = run(addr, pin, params, events.clone(), rx, transfers).await;
         events.disconnected(reason);
     });
     ClientHandle { tx }
@@ -160,7 +194,7 @@ async fn establish(
         }
     };
     if let Some(cert) = tls.get_ref().1.peer_certificates().and_then(|c| c.first()) {
-        events.connected(data_encoding::HEXLOWER.encode(&fingerprint_of(cert)));
+        events.connected(data_encoding::HEXLOWER.encode(&fingerprint_of(cert)), addr);
     }
 
     let url = format!("wss://{SERVER_NAME}/collab");
@@ -186,6 +220,7 @@ async fn run(
     params: JoinParams,
     events: Arc<dyn ClientEvents>,
     mut commands: mpsc::UnboundedReceiver<Command>,
+    transfers: Arc<Transfers>,
 ) -> Disconnect {
     let ws = match establish(addr, pin, &events).await {
         Ok(ws) => ws,
@@ -223,6 +258,17 @@ async fn run(
                                 .unwrap_or_default();
                             if sink.send(Message::text(pong)).await.is_err() {
                                 return Disconnect::Closed;
+                            }
+                        }
+                        Ok(HostMsg::File { msg }) => {
+                            let mut replies = Vec::new();
+                            transfers.handle(msg, |m| replies.push(m), |e| events.file_event(e));
+                            for msg in replies {
+                                let text = serde_json::to_string(&ClientMsg::File { msg })
+                                    .unwrap_or_default();
+                                if sink.send(Message::text(text)).await.is_err() {
+                                    return Disconnect::Closed;
+                                }
                             }
                         }
                         Ok(msg) => events.message(msg),

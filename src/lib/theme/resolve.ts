@@ -1,4 +1,4 @@
-import type { CountdownTimer } from "@/types/alert"
+import type { AlertTemplate, CountdownTimer } from "@/types/alert"
 import type { BaseBackground } from "@/types/broadcast"
 import type { Theme } from "@/types/theme"
 import { resolveLegacyThemeId } from "./migrate/legacy-id"
@@ -28,6 +28,27 @@ export function resolveCountdownTheme(
   return themes.find(
     (t) =>
       (t.id === timer.themeId || t.id === aliased) && t.type === "countdown"
+  )
+}
+
+/**
+ * Resolve the Overlay {@link Theme} an alert template renders with — the alert
+ * analogue of {@link resolveCountdownTheme}, shared by the emit side (the alert
+ * store) and the operator preview so both resolve the same theme by one rule.
+ * Returns `undefined` for custom-styled templates or a dangling / wrong-type
+ * reference, which callers treat as "draw the custom bar".
+ *
+ * PURE: a plain lookup over the passed theme list.
+ */
+export function resolveAlertTheme(
+  template: AlertTemplate,
+  themes: readonly Theme[]
+): Theme | undefined {
+  if (template.styleMode !== "theme" || !template.themeId) return undefined
+  const aliased = resolveLegacyThemeId(template.themeId)
+  return themes.find(
+    (t) =>
+      (t.id === template.themeId || t.id === aliased) && t.type === "overlay"
   )
 }
 

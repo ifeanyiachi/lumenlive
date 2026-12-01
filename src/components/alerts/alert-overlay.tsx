@@ -34,7 +34,8 @@ export function AlertOverlay() {
               aria-hidden
               className="size-2.5 shrink-0 rounded-full"
               style={{
-                backgroundColor: template?.backgroundColor ?? CONTENT_COLORS.alertRed,
+                backgroundColor:
+                  template?.backgroundColor ?? CONTENT_COLORS.alertRed,
               }}
             />
             <div className="flex min-w-0 flex-col">

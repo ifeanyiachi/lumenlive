@@ -9,9 +9,7 @@ import {
   BookOpenIcon,
   MusicIcon,
   TimerIcon,
-  PresentationIcon,
   LayersIcon,
-  MegaphoneIcon,
   UploadIcon,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
@@ -42,12 +40,7 @@ const TYPE_META: Record<ThemeType, { labelKey: string; icon: LucideIcon }> = {
   scripture: { labelKey: "themeLibrary.types.scripture", icon: BookOpenIcon },
   song: { labelKey: "themeLibrary.types.song", icon: MusicIcon },
   countdown: { labelKey: "themeLibrary.types.countdown", icon: TimerIcon },
-  sermon: { labelKey: "themeLibrary.types.sermon", icon: PresentationIcon },
   overlay: { labelKey: "themeLibrary.types.overlay", icon: LayersIcon },
-  announcement: {
-    labelKey: "themeLibrary.types.announcement",
-    icon: MegaphoneIcon,
-  },
 }
 
 type FilterTab = "all" | "pinned"
@@ -112,10 +105,14 @@ export function ThemeLibrary({
       THEME_TYPES.map((type) => currentDefaultThemeId(type, settings))
     )
     return [...filtered].sort(
-      (a, b) =>
-        (defaultIds.has(a.id) ? 0 : 1) - (defaultIds.has(b.id) ? 0 : 1)
+      (a, b) => (defaultIds.has(a.id) ? 0 : 1) - (defaultIds.has(b.id) ? 0 : 1)
     )
-  }, [filtered, scriptureDefaultThemeId, songSlideDefaults, otherThemeDefaultIds])
+  }, [
+    filtered,
+    scriptureDefaultThemeId,
+    songSlideDefaults,
+    otherThemeDefaultIds,
+  ])
 
   const handleImport = async () => {
     try {

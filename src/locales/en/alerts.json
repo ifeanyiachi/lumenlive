@@ -1,5 +1,63 @@
 {
-  "trigger": { "title": "Alerts & stage monitor", "sendAlert": "Send Alert", "dismissAll": "Dismiss All", "quickSend": "Quick send", "customMessage": "Custom message", "customMessagePlaceholder": "Custom message…", "send": "Send alert", "manageTemplates": "Manage Templates" },
-  "overlay": { "live": "Live", "fallbackName": "Alert", "dismiss": "Dismiss alert" },
-  "manager": { "title": "Alert Templates", "templates": "Templates", "newTemplate": "New template", "selectTemplate": "Select a template to edit", "name": "Name", "style": "Style", "position": "Position", "backgroundColor": "Background Color", "textColor": "Text Color", "fontSize": "Font Size (px)", "duration": "Duration (seconds)", "animation": "Animation", "fontFamily": "Font Family", "fontWeight": "Font Weight", "textShadow": "Text Shadow", "textOutline": "Text Outline", "blur": "Blur", "width": "Width", "removeShadow": "Remove shadow", "removeOutline": "Remove outline", "icon": "Icon (emoji or text)", "iconPlaceholder": "e.g. 🔔 or ⚠️", "preview": "Preview", "delete": "Delete Template", "newAlert": "New Alert", "banner": "Banner", "lowerThird": "Lower Third", "fullscreen": "Fullscreen", "top": "Top", "bottom": "Bottom", "fade": "Fade", "slide": "Slide", "none": "None", "regular": "Regular", "medium": "Medium", "semibold": "Semibold", "bold": "Bold", "extraBold": "Extra Bold" }
+  "trigger": {
+    "title": "Alerts & stage monitor",
+    "heading": "Alerts",
+    "audience": "Audience",
+    "stage": "Stage",
+    "onAir": "On air",
+    "takeAllDown": "Take all down",
+    "takeDown": "Take down",
+    "timeLeft": "{{time}} left",
+    "message": "Message",
+    "sendAnother": "Send another",
+    "messagePlaceholder": "Type a message, or send the template as it is",
+    "template": "Template",
+    "newTemplate": "New",
+    "editTemplate": "Edit template",
+    "noTemplates": "No templates yet. Create one to send an alert.",
+    "send": "Send to screen"
+  },
+  "overlay": {
+    "live": "Live",
+    "fallbackName": "Alert",
+    "dismiss": "Dismiss alert"
+  },
+  "editor": {
+    "title": "Edit alert template",
+    "description": "Change how this alert looks on screen and how long it stays up.",
+    "name": "Template name",
+    "newAlert": "New Alert",
+    "style": "Style",
+    "styleCustom": "Custom",
+    "styleTheme": "Theme",
+    "themeHint": "Pick an overlay theme. Its Title box shows the template name and its Message box shows the message.",
+    "layout": "Layout",
+    "layouts": {
+      "topBanner": "Top banner",
+      "bottomBanner": "Bottom banner",
+      "lowerThird": "Lower third",
+      "fullscreen": "Full screen"
+    },
+    "colour": "Colour",
+    "colours": {
+      "red": "Red",
+      "orange": "Orange",
+      "blue": "Blue",
+      "purple": "Purple",
+      "green": "Green",
+      "black": "Black"
+    },
+    "customColour": "Custom colour",
+    "autoText": "Text colour is picked for contrast automatically",
+    "staysOnScreen": "Stays on screen",
+    "seconds": "{{count}}s",
+    "untilRemoved": "Until removed",
+    "text": "Text",
+    "textSummary": "{{size}}px",
+    "textSize": "Size",
+    "textColour": "Colour",
+    "autoTextReset": "Auto",
+    "delete": "Delete template",
+    "done": "Done"
+  }
 }

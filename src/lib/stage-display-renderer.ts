@@ -14,6 +14,7 @@
 //
 // Pure over plain data + a Canvas2D context; no React/Zustand/Tauri.
 
+import { countdownDisplayText } from "@/lib/countdown/display-text"
 import { renderSlide } from "@/lib/slide-renderer"
 import { buildScriptureContent } from "@/lib/broadcast-output/scripture-slide"
 import { surfaceFontScale } from "@/lib/canvas-constants"
@@ -383,8 +384,9 @@ function drawTimerZone(
   ctx.fill()
 
   const fontFamily = fontFamilyOf(zone)
-  // Prefer the countdown's own label; fall back to the zone's header label.
-  const label = timer?.timer.label ?? zone.label
+  // Prefer the countdown's on-screen text (never its private name); fall
+  // back to the zone's header label.
+  const label = (timer && countdownDisplayText(timer.timer)) ?? zone.label
   let headerH = 0
   if (zone.showHeader && label) {
     drawZoneHeader(ctx, zone.x, zone.y, zone.width, label, fontFamily)

@@ -10,7 +10,7 @@ import type {
  * Placeholder-role helpers for the type-first theme model (themeredo.md).
  *
  * A theme's typed placeholders are found by role: text placeholders carry a
- * `role` marker (`"lyrics" | "title" | "points" | "body"`), while scripture and
+ * `role` marker (`"lyrics" | "title" | "body"`), while scripture and
  * timer placeholders are dedicated element types. These pure helpers
  * are the one place that knows how to locate a placeholder inside a theme's
  * `elements[]`, so the model, builders, and presentation mappers never re-scan
@@ -21,7 +21,6 @@ import type {
 export const TEXT_PLACEHOLDER_ROLES = [
   "lyrics",
   "title",
-  "points",
   "body",
 ] as const satisfies readonly TextPlaceholderRole[]
 

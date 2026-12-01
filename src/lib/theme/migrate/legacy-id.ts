@@ -23,8 +23,12 @@ const ALIAS: Record<string, string> = {
   "builtin-praise-bold": "builtin-song",
   "builtin-parchment": "builtin-scripture",
   "builtin-scripture-focus": "builtin-scripture",
-  "builtin-sermon-clean": "builtin-sermon",
-  "builtin-sermon-fullscreen": "builtin-sermon",
+  // Sermon/announcement were retired as theme types; anything still pointing at
+  // one of their built-ins (e.g. an output's theme) falls back to scripture.
+  "builtin-sermon-clean": "builtin-scripture",
+  "builtin-sermon-fullscreen": "builtin-scripture",
+  "builtin-sermon": "builtin-scripture",
+  "builtin-announcement": "builtin-scripture",
   "builtin-lower-third-dark": "builtin-overlay",
   "builtin-lower-third-glass": "builtin-overlay",
   "builtin-countdown-midnight": "builtin-countdown",

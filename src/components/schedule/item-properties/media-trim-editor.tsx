@@ -1,6 +1,7 @@
 import { useState, useRef, useMemo, useCallback } from "react"
 import { useTranslation } from "react-i18next"
 import { safeFileSrc } from "@/lib/media/safe-file-src"
+import { scheduleItemLoops } from "@/lib/media/loop-mode"
 import { PlayIcon, PauseIcon, PlusIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { FieldGroup } from "@/components/ui/field-group"
@@ -37,6 +38,7 @@ export function MediaTrimEditor({
   }, [asset.filePath])
 
   const isVideo = asset.type === "video"
+  const loops = scheduleItemLoops(item, asset.type)
 
   const update = useCallback(
     (updates: Partial<MediaScheduleItem>) => {
@@ -50,7 +52,7 @@ export function MediaTrimEditor({
         useBroadcastStore.getState().updateLiveMediaPlayback({
           trimStart: media.trimStart,
           trimEnd: media.trimEnd,
-          loop: media.loop,
+          loop: scheduleItemLoops(media, asset.type),
           endAction: media.endAction,
         })
       }
@@ -58,7 +60,7 @@ export function MediaTrimEditor({
     // `item` (not just its id) is a dependency: the live-update fallback reads
     // `media.trimStart`/etc. off `item` when the schedule lookup misses, so the
     // callback must close over the latest item, not a stale snapshot.
-    [scheduleId, item]
+    [scheduleId, item, asset.type]
   )
 
   const handleLoaded = useCallback(() => {
@@ -179,7 +181,7 @@ export function MediaTrimEditor({
             {t("properties.loop")}
           </span>
           <Switch
-            checked={item.loop ?? false}
+            checked={loops}
             onCheckedChange={(loop) => update({ loop })}
             className="scale-75"
           />
@@ -189,7 +191,7 @@ export function MediaTrimEditor({
           <select
             className="h-7 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground disabled:opacity-50"
             value={item.endAction ?? "hold"}
-            disabled={item.loop ?? false}
+            disabled={loops}
             onChange={(e) =>
               update({ endAction: e.target.value as MediaEndAction })
             }

@@ -3,9 +3,7 @@ import type { ThemeType } from "@/types/theme"
 import { ScriptureThemeProperties } from "./scripture-theme-properties"
 import { SongThemeProperties } from "./song-theme-properties"
 import { CountdownThemeProperties } from "./countdown-theme-properties"
-import { SermonThemeProperties } from "./sermon-theme-properties"
 import { OverlayThemeProperties } from "./overlay-theme-properties"
-import { AnnouncementThemeProperties } from "./announcement-theme-properties"
 
 /**
  * Mounts the type-specific theme properties panel for the theme being authored
@@ -27,11 +25,12 @@ export function ThemePropertiesRouter({
       return <SongThemeProperties elements={slide.elements} />
     case "countdown":
       return <CountdownThemeProperties elements={slide.elements} />
-    case "sermon":
-      return <SermonThemeProperties elements={slide.elements} />
-    case "announcement":
-      return <AnnouncementThemeProperties elements={slide.elements} />
     case "overlay":
-      return <OverlayThemeProperties background={slide.background} />
+      return (
+        <OverlayThemeProperties
+          background={slide.background}
+          elements={slide.elements}
+        />
+      )
   }
 }

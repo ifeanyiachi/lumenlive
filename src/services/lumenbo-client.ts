@@ -65,7 +65,7 @@ interface RawResponse {
 }
 
 interface RequestOpts {
-  method?: "GET" | "POST"
+  method?: "GET" | "POST" | "DELETE"
   token?: string | null
   body?: unknown
 }

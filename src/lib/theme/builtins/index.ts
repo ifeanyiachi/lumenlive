@@ -2,7 +2,8 @@
 // One primary `Theme` per `ThemeType`, as deterministic code constants — the
 // successor to `BUILTIN_THEMES` (broadcast) + `BUILTIN_SLIDE_THEMES` (slide).
 // The Song type additionally ships a *look library* (song-library.ts) recreating
-// the old song catalog's variety. Nothing here is persisted; customs live in the
+// the old song catalog's variety, and Overlay ships extra alert looks (banner,
+// full screen) alongside its Lower Third. Nothing here is persisted; customs live in the
 // themes store.
 
 import type { Theme, ThemeType } from "@/types/theme"
@@ -10,18 +11,22 @@ import { SCRIPTURE_BUILTIN } from "./scripture"
 import { SONG_BUILTIN } from "./song"
 import { SONG_LIBRARY_BUILTINS } from "./song-library"
 import { COUNTDOWN_BUILTIN } from "./countdown"
-import { SERMON_BUILTIN } from "./sermon"
-import { OVERLAY_BUILTIN } from "./overlay"
-import { ANNOUNCEMENT_BUILTIN } from "./announcement"
+import {
+  OVERLAY_BUILTIN,
+  OVERLAY_BANNER_BUILTIN,
+  OVERLAY_FULLSCREEN_BUILTIN,
+  OVERLAY_LIBRARY_BUILTINS,
+} from "./overlay"
 
 export {
   SCRIPTURE_BUILTIN,
   SONG_BUILTIN,
   SONG_LIBRARY_BUILTINS,
   COUNTDOWN_BUILTIN,
-  SERMON_BUILTIN,
   OVERLAY_BUILTIN,
-  ANNOUNCEMENT_BUILTIN,
+  OVERLAY_BANNER_BUILTIN,
+  OVERLAY_FULLSCREEN_BUILTIN,
+  OVERLAY_LIBRARY_BUILTINS,
 }
 
 /**
@@ -35,9 +40,8 @@ export const BUILTIN_THEMES: Theme[] = [
   SONG_BUILTIN,
   ...SONG_LIBRARY_BUILTINS,
   COUNTDOWN_BUILTIN,
-  SERMON_BUILTIN,
   OVERLAY_BUILTIN,
-  ANNOUNCEMENT_BUILTIN,
+  ...OVERLAY_LIBRARY_BUILTINS,
 ]
 
 /** The primary built-in theme for a given type (the "New"-flow seed). */
@@ -45,7 +49,5 @@ export const BUILTIN_THEME_BY_TYPE: Record<ThemeType, Theme> = {
   scripture: SCRIPTURE_BUILTIN,
   song: SONG_BUILTIN,
   countdown: COUNTDOWN_BUILTIN,
-  sermon: SERMON_BUILTIN,
   overlay: OVERLAY_BUILTIN,
-  announcement: ANNOUNCEMENT_BUILTIN,
 }

@@ -4,12 +4,10 @@ import { BUILTIN_THEME_BY_TYPE } from "../builtins"
 import { findScriptureElement, findTextRole } from "../model"
 import { findTimerElement } from "../model/roles"
 import {
-  presentAnnouncement,
   presentCountdown,
   presentOverlay,
   presentScripture,
   presentScripturePages,
-  presentSermon,
   presentSong,
   presentTheme,
 } from "./index"
@@ -127,39 +125,6 @@ describe("presentSong", () => {
   })
 })
 
-describe("presentSermon", () => {
-  it("overrides title/points when provided", () => {
-    const theme = BUILTIN_THEME_BY_TYPE.sermon
-    const [p] = presentSermon(
-      theme,
-      { type: "sermon", title: "Grace", points: "1. one" },
-      idSource()
-    )
-    expect(findTextRole(p.slide.elements, "title")?.text).toBe("Grace")
-    expect(findTextRole(p.slide.elements, "points")?.text).toBe("1. one")
-  })
-
-  it("keeps authored text when overrides are omitted", () => {
-    const theme = BUILTIN_THEME_BY_TYPE.sermon
-    const authoredTitle = findTextRole(theme.elements, "title")?.text
-    const [p] = presentSermon(theme, { type: "sermon" }, idSource())
-    expect(findTextRole(p.slide.elements, "title")?.text).toBe(authoredTitle)
-  })
-})
-
-describe("presentAnnouncement", () => {
-  it("overrides title/body when provided", () => {
-    const theme = BUILTIN_THEME_BY_TYPE.announcement
-    const [p] = presentAnnouncement(
-      theme,
-      { type: "announcement", title: "Notice", body: "Details" },
-      idSource()
-    )
-    expect(findTextRole(p.slide.elements, "title")?.text).toBe("Notice")
-    expect(findTextRole(p.slide.elements, "body")?.text).toBe("Details")
-  })
-})
-
 describe("presentCountdown / presentOverlay", () => {
   it("countdown is a faithful single-slide projection carrying its timer", () => {
     const theme = BUILTIN_THEME_BY_TYPE.countdown
@@ -248,6 +213,23 @@ describe("presentCountdown / presentOverlay", () => {
     const theme = BUILTIN_THEME_BY_TYPE.overlay
     const [p] = presentOverlay(theme, { type: "overlay" }, idSource())
     expect(p.slide.background.type).toBe("transparent")
+    // No content → the authored placeholder text stays.
+    expect(findTextRole(p.slide.elements, "body")?.text).toBe(
+      findTextRole(theme.elements, "body")?.text
+    )
+  })
+
+  it("overlay element-swaps title/body when supplied", () => {
+    const theme = BUILTIN_THEME_BY_TYPE.overlay
+    const [p] = presentOverlay(
+      theme,
+      { type: "overlay", title: "Nursery", body: "Parents of #42" },
+      idSource()
+    )
+    expect(findTextRole(p.slide.elements, "title")?.text).toBe("Nursery")
+    expect(findTextRole(p.slide.elements, "body")?.text).toBe("Parents of #42")
+    // The decoration bar is untouched.
+    expect(p.slide.elements[0].type).toBe("shape")
   })
 })
 

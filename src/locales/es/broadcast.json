@@ -141,9 +141,7 @@
       "scripture": "Escritura",
       "song": "Canción / letras",
       "countdown": "Cuenta regresiva",
-      "sermon": "Sermón",
-      "overlay": "Superposición",
-      "announcement": "Anuncio"
+      "overlay": "Superposición"
     }
   },
   "stageControls": {

@@ -50,6 +50,8 @@ import {
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { SlideStrip } from "@/components/schedule/slide-strip"
 import { ScheduleItemThumbnail } from "@/components/schedule/schedule-item-thumbnail"
+import { ItemPresence } from "@/components/collab/item-presence"
+import { MediaSyncBadge } from "@/components/collab/media-sync-badge"
 import { handleScheduleDrop } from "@/lib/schedule-drop"
 import { useBroadcastStore } from "@/stores/broadcast-store"
 import { findOutput } from "@/lib/broadcast/output-selectors"
@@ -679,6 +681,13 @@ export function ScheduleAllTab({
                       )}
 
                       <div className="ml-auto flex shrink-0 items-center gap-1">
+                        {item.type === "media" && (
+                          <MediaSyncBadge mediaAssetId={item.mediaAssetId} />
+                        )}
+                        <ItemPresence
+                          scheduleId={activeScheduleId}
+                          itemId={item.id}
+                        />
                         {item.type !== "header" && (
                           <Button
                             variant="ghost"
@@ -969,6 +978,17 @@ export function ScheduleAllTab({
                         <span className="min-w-0 truncate text-[0.625rem] text-foreground">
                           {item.label}
                         </span>
+                        {item.type === "media" && (
+                          <MediaSyncBadge
+                            mediaAssetId={item.mediaAssetId}
+                            className="ml-auto"
+                          />
+                        )}
+                        <ItemPresence
+                          scheduleId={activeScheduleId}
+                          itemId={item.id}
+                          className="ml-auto"
+                        />
                       </div>
                     </div>
                     {isExpanded && hasMultipleSlides && deck && (

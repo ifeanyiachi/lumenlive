@@ -18,8 +18,10 @@ import { hydrateMediaStore } from "@/stores/media-store"
 import { hydrateSongStore } from "@/stores/song-store"
 import { hydratePresentations } from "@/stores/presentation-store"
 import { hydrateThemes } from "@/stores/themes"
+import { migrateRetiredThemes } from "@/stores/themes/retire"
 import { hydrateSchedules } from "@/stores/schedule-store"
 import { hydrateCollab } from "@/stores/collab-store"
+import { resumeHostingIfWanted } from "@/stores/collab-session-store"
 import { hydrateAlertTemplates } from "@/stores/alert-store"
 import { hydrateCountdownTimers } from "@/stores/countdown-store"
 import { hydrateWebBookmarks } from "@/stores/web-store"
@@ -121,6 +123,8 @@ if (window.location.pathname === "/settings-variations") {
       ])
     )
     .then(() => initBiblePersistence())
+    // Saved Sermon/Announcement themes (retired types) become slide decks.
+    .then(() => migrateRetiredThemes())
     .catch(() => {})
     .finally(() => {
       createRoot(document.getElementById("root")!).render(
@@ -136,6 +140,9 @@ if (window.location.pathname === "/settings-variations") {
         // Refresh the license once a day while the app is in use.
         // A full webview reload recreates this module, so nothing stacks.
         startRevalidationLoop()
+        // Host again if this machine was hosting when LumenLive closed, so
+        // collaborators waiting to reconnect find it back.
+        void resumeHostingIfWanted().catch(() => {})
         // Anonymous launch heartbeat. Fired after hydration so the opt-out has
         // already been applied to the analytics gateway; no-ops when opted out or
         // outside Tauri. This is what makes an install count as an active church.

@@ -7,14 +7,7 @@ import {
 } from "@/lib/theme/defaults"
 import type { ThemeType } from "@/types/theme"
 
-const ALL_TYPES: ThemeType[] = [
-  "scripture",
-  "song",
-  "countdown",
-  "sermon",
-  "overlay",
-  "announcement",
-]
+const ALL_TYPES: ThemeType[] = ["scripture", "song", "countdown", "overlay"]
 
 describe("isDefaultableThemeType", () => {
   it("supports every theme type", () => {
@@ -38,9 +31,7 @@ describe("currentDefaultThemeId", () => {
     songSlideDefaults: { themeId: "custom-song-1" },
     otherThemeDefaultIds: {
       countdown: "custom-countdown-1",
-      sermon: "custom-sermon-1",
       overlay: "custom-overlay-1",
-      announcement: "custom-announcement-1",
     },
   }
 
@@ -55,7 +46,7 @@ describe("currentDefaultThemeId", () => {
   })
 
   it("reads the remaining defaults from their per-type ids", () => {
-    for (const type of ["countdown", "sermon", "overlay", "announcement"]) {
+    for (const type of ["countdown", "overlay"]) {
       expect(currentDefaultThemeId(type as ThemeType, settings)).toBe(
         `custom-${type}-1`
       )

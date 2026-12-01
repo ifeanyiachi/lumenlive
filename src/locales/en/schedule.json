@@ -8,7 +8,9 @@
     "delete": "Delete schedule",
     "all": "All",
     "aiVerses": "AI Verses",
-    "songs": "Songs"
+    "songs": "Songs",
+    "undo": "Undo my last change",
+    "redo": "Redo"
   },
   "actions": {
     "present": "Present",

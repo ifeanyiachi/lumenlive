@@ -1,4 +1,5 @@
 import type { ActiveCountdown, CountdownTimer } from "@/types/alert"
+import { countdownDisplayText } from "@/lib/countdown/display-text"
 import type { Slide } from "@/types/slide"
 import type { Theme } from "@/types/theme"
 import { presentCountdown } from "@/lib/theme/present"
@@ -49,8 +50,10 @@ export function buildCountdownSlide(
   countdown: ActiveCountdown,
   now: number
 ): Slide {
+  // The name never shows. The on-screen text overrides the theme's heading;
+  // when blank, the theme's own heading stays (unless switched off).
   const showLabel = timer.showLabel !== false
-  const label = timer.label
+  const label = countdownDisplayText(timer) ?? ""
   const cached = cache.get(timer.id)
 
   let slide: Slide

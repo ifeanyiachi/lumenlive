@@ -22,10 +22,21 @@ import {
   GlobeIcon,
   MusicIcon,
   PlayIcon,
+  PauseIcon,
   FlagIcon,
 } from "lucide-react"
 import { PreviewWebMonitor } from "@/components/panels/preview-web-monitor"
-import { formatClock, resolveMediaDisplay } from "@/lib/live-output/transport"
+import {
+  formatClock,
+  resolveMediaDisplay,
+  resumePosition,
+} from "@/lib/live-output/transport"
+import {
+  followMediaClock,
+  snapMediaClock,
+} from "@/lib/live-output/playback-sync"
+import { useMonitorSync } from "@/hooks/use-monitor-sync"
+import { MonitorSyncButton } from "@/components/panels/monitor-sync-button"
 import { isEditableTarget } from "@/lib/dom/is-editable-target"
 import {
   sortMarkers,
@@ -127,13 +138,7 @@ function MediaPreview({
       return
     }
 
-    if (Math.abs(el.currentTime - mediaTransport.position) > 0.1) {
-      try {
-        el.currentTime = mediaTransport.position
-      } catch {
-        /* not seekable yet */
-      }
-    }
+    followMediaClock(el, mediaTransport, Date.now())
 
     if (mediaTransport.playing) {
       if (el.paused) void el.play().catch(() => {})
@@ -191,6 +196,55 @@ function MediaPreview({
     useBroadcastStore.getState().updatePreviewMedia({ trimStart: pos })
   }, [transport])
 
+  // Play/pause. When this clip is on air it drives the audience output (the
+  // output is the clock; this preview follows its echo); off air it auditions
+  // the staged clip locally. A clip that has played to its out-point restarts
+  // from the in-point instead of doing nothing (see resumePosition).
+  const togglePlayback = useCallback(() => {
+    const el = mediaRef.current
+    if (!el) return
+    if (isLiveClip) {
+      const out = useBroadcastStore.getState().mediaTransport
+      if (out?.playing) {
+        // Pause the mirror at once for feedback; the output's echo confirms.
+        el.pause()
+        sendTransport("pause")
+        return
+      }
+      const from = resumePosition(
+        out?.position ?? el.currentTime,
+        out?.duration || (Number.isFinite(el.duration) ? el.duration : 0),
+        media.trimStart,
+        media.trimEnd
+      )
+      if (from != null) sendTransport("seek", from)
+      sendTransport("play")
+      return
+    }
+    if (!el.paused) {
+      el.pause()
+      return
+    }
+    const from = resumePosition(
+      el.currentTime,
+      Number.isFinite(el.duration) ? el.duration : 0,
+      media.trimStart,
+      media.trimEnd
+    )
+    if (from != null) seekLocal(from)
+    void el.play().catch(() => {})
+  }, [isLiveClip, sendTransport, seekLocal, media.trimStart, media.trimEnd])
+
+  // Sync button (here or in the Live display): snap to the output now. Only
+  // meaningful while this clip is on air — otherwise the echo is another clip's.
+  useMonitorSync(() => {
+    const el = mediaRef.current
+    const out = useBroadcastStore.getState().mediaTransport
+    if (!el || !out || !isLiveClip) return
+    snapMediaClock(el, out, Date.now())
+    setCurrent(el.currentTime)
+  })
+
   const jumpToMarker = useCallback(
     (tSec: number) => {
       const el = mediaRef.current
@@ -233,14 +287,17 @@ function MediaPreview({
     return () => window.removeEventListener("keydown", onKey)
   }, [mediaType, jumpRelative])
 
-  const { duration: displayDuration, current: displayCurrent } =
-    resolveMediaDisplay({
-      transport,
-      dragging,
-      localCurrent: current,
-      localDuration: duration,
-      localPlaying: playing,
-    })
+  const {
+    duration: displayDuration,
+    current: displayCurrent,
+    playing: displayPlaying,
+  } = resolveMediaDisplay({
+    transport,
+    dragging,
+    localCurrent: current,
+    localDuration: duration,
+    localPlaying: playing,
+  })
 
   if (mediaType === "image") {
     return (
@@ -278,12 +335,28 @@ function MediaPreview({
       <div className="flex items-center gap-2">
         <button
           type="button"
+          onClick={togglePlayback}
+          className="flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground/90 text-primary-foreground transition-colors hover:bg-foreground"
+          title={displayPlaying ? t("liveMedia.pause") : t("liveMedia.play")}
+          aria-label={
+            displayPlaying ? t("liveMedia.pause") : t("liveMedia.play")
+          }
+        >
+          {displayPlaying ? (
+            <PauseIcon className="size-3.5" />
+          ) : (
+            <PlayIcon className="size-3.5" />
+          )}
+        </button>
+        <button
+          type="button"
           onClick={setInPoint}
           className="flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground/90 text-primary-foreground transition-colors hover:bg-foreground"
           title={t("liveMedia.setIn")}
         >
           <FlagIcon className="size-3.5" />
         </button>
+        {isLiveClip && <MonitorSyncButton />}
         <input
           type="range"
           min={0}
@@ -584,9 +657,7 @@ export function PreviewPanel() {
             onClick={toggleInterlinear}
             title={t("preview.interlinearToggle", {
               language: t(
-                isNT
-                  ? "preview.interlinearGreek"
-                  : "preview.interlinearHebrew"
+                isNT ? "preview.interlinearGreek" : "preview.interlinearHebrew"
               ),
             })}
           >
@@ -598,7 +669,7 @@ export function PreviewPanel() {
           </Button>
         )}
       </PanelHeader>
-      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-sunken p-3 ring-1 ring-inset ring-preview/20">
+      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-sunken p-3 ring-1 ring-preview/20 ring-inset">
         {showWeb ? (
           <PreviewWebMonitor web={liveWeb} monitorAudio={monitorAudio} />
         ) : showMedia ? (

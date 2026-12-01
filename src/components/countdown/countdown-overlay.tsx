@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react"
+import { countdownDisplayText } from "@/lib/countdown/display-text"
 import { useTranslation } from "react-i18next"
 import { XIcon, PauseIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -34,6 +35,9 @@ function CountdownDisplay({ countdownId }: { countdownId: string }) {
   }, [])
 
   if (!countdown || !timer) return null
+
+  // Mirror the output: the on-screen text, never the timer's private name.
+  const displayText = countdownDisplayText(timer)
 
   // The operator pill is a compact preview — it can't reproduce the full themed
   // composition (that renders on the broadcast output), so a themed timer just
@@ -71,9 +75,7 @@ function CountdownDisplay({ countdownId }: { countdownId: string }) {
         opacity: flashing ? Math.abs(Math.sin(now / 300)) * 0.5 + 0.5 : 1,
       }}
     >
-      {timer.showLabel && (
-        <span className="text-xs opacity-70">{timer.label}</span>
-      )}
+      {displayText && <span className="text-xs opacity-70">{displayText}</span>}
       {paused && <PauseIcon className="size-3 opacity-70" />}
       <span
         className="font-mono text-sm font-bold tabular-nums"

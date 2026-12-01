@@ -11,11 +11,13 @@ use tokio::time::timeout;
 use crate::client::{self, ClientEvents, ClientHandle, Disconnect, JoinParams};
 use crate::protocol::{HostMsg, RefusalReason};
 use crate::ratelimit::MAX_FAILURES;
+use crate::ratelimit::MESSAGE_BURST;
 use crate::server::{
     start_host, HostConfig, HostEvents, HostHandle, JoinDecision, JoinRequest, LicenceInfo,
-    PeerStatus, DEFAULT_MAX_PEERS,
+    PeerMessageKind, PeerStatus, DEFAULT_MAX_PEERS,
 };
 use crate::tls::{HostIdentity, Pin};
+use crate::transfer::{Accepted, FileEvent, FileMsg, Transfers};
 
 const CODE: &str = "123456";
 const WAIT: Duration = Duration::from_secs(5);
@@ -25,6 +27,8 @@ enum HostEvent {
     Join(JoinRequest),
     Left(String),
     Action(String, String, serde_json::Value),
+    Message(String, PeerMessageKind, serde_json::Value),
+    File(String, FileEvent),
 }
 
 struct HostTap(mpsc::UnboundedSender<HostEvent>);
@@ -43,6 +47,20 @@ impl HostEvents for HostTap {
             action,
         ));
     }
+    fn peer_message(
+        &self,
+        conn_id: &str,
+        _device_id: &str,
+        kind: PeerMessageKind,
+        payload: serde_json::Value,
+    ) {
+        let _ = self
+            .0
+            .send(HostEvent::Message(conn_id.to_string(), kind, payload));
+    }
+    fn file_event(&self, conn_id: &str, event: FileEvent) {
+        let _ = self.0.send(HostEvent::File(conn_id.to_string(), event));
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -50,12 +68,13 @@ enum ClientEvent {
     Connected(String),
     Msg(HostMsg),
     Gone(Disconnect),
+    File(FileEvent),
 }
 
 struct ClientTap(mpsc::UnboundedSender<ClientEvent>);
 
 impl ClientEvents for ClientTap {
-    fn connected(&self, fingerprint_hex: String) {
+    fn connected(&self, fingerprint_hex: String, _addr: SocketAddr) {
         let _ = self.0.send(ClientEvent::Connected(fingerprint_hex));
     }
     fn message(&self, msg: HostMsg) {
@@ -63,6 +82,9 @@ impl ClientEvents for ClientTap {
     }
     fn disconnected(&self, reason: Disconnect) {
         let _ = self.0.send(ClientEvent::Gone(reason));
+    }
+    fn file_event(&self, event: FileEvent) {
+        let _ = self.0.send(ClientEvent::File(event));
     }
 }
 
@@ -81,10 +103,18 @@ struct Host {
     handle: HostHandle,
     identity: HostIdentity,
     events: mpsc::UnboundedReceiver<HostEvent>,
+    transfers: Arc<Transfers>,
+}
+
+fn temp_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("lumenlive-e2e-{name}-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
 }
 
 async fn host() -> Host {
     let identity = HostIdentity::generate().unwrap();
+    let transfers = Arc::new(Transfers::new(temp_dir("host")));
     let (tx, events) = mpsc::unbounded_channel();
     let handle = start_host(
         HostConfig {
@@ -95,6 +125,7 @@ async fn host() -> Host {
             identity: identity.clone(),
             verify_licence: fake_verifier(),
             max_peers: DEFAULT_MAX_PEERS,
+            transfers: transfers.clone(),
         },
         Arc::new(HostTap(tx)),
     )
@@ -104,6 +135,7 @@ async fn host() -> Host {
         handle,
         identity,
         events,
+        transfers,
     }
 }
 
@@ -124,6 +156,7 @@ impl Host {
 struct Client {
     handle: ClientHandle,
     events: mpsc::UnboundedReceiver<ClientEvent>,
+    transfers: Arc<Transfers>,
 }
 
 impl Client {
@@ -142,6 +175,7 @@ impl Client {
 
 fn join(addr: SocketAddr, pin: Pin, code: &str, token: &str) -> Client {
     let (tx, events) = mpsc::unbounded_channel();
+    let transfers = Arc::new(Transfers::new(temp_dir("client")));
     let handle = client::connect(
         addr,
         pin,
@@ -153,8 +187,13 @@ fn join(addr: SocketAddr, pin: Pin, code: &str, token: &str) -> Client {
             join_code: code.into(),
         },
         Arc::new(ClientTap(tx)),
+        transfers.clone(),
     );
-    Client { handle, events }
+    Client {
+        handle,
+        events,
+        transfers,
+    }
 }
 
 async fn joined(host: &mut Host) -> (Client, String) {
@@ -463,4 +502,243 @@ async fn peers_not_yet_accepted_can_neither_act_nor_receive_admin_state() {
     assert!(timeout(Duration::from_millis(300), host.events.recv())
         .await
         .is_err());
+}
+
+#[tokio::test]
+async fn edits_and_presence_are_relayed_and_results_go_to_one_peer() {
+    let mut host = host().await;
+    let (mut c, conn_id) = joined(&mut host).await;
+
+    c.handle.send_op(json!({"seq": 1}));
+    match host.next().await {
+        HostEvent::Message(from, PeerMessageKind::Op, payload) => {
+            assert_eq!(from, conn_id);
+            assert_eq!(payload, json!({"seq": 1}));
+        }
+        other => panic!("expected an op, got {other:?}"),
+    }
+    c.handle.send_presence(json!({"editingItemId": "a"}));
+    assert!(matches!(
+        host.next().await,
+        HostEvent::Message(_, PeerMessageKind::Presence, _)
+    ));
+    c.handle.send_live(json!({"ref": 1}));
+    assert!(matches!(
+        host.next().await,
+        HostEvent::Message(_, PeerMessageKind::Live, _)
+    ));
+    c.handle.send_upload(json!({"name": "intro.mp4"}));
+    assert!(matches!(
+        host.next().await,
+        HostEvent::Message(_, PeerMessageKind::Upload, _)
+    ));
+    c.handle.send_thumbs(json!({"rels": ["intro.mp4"]}));
+    assert!(matches!(
+        host.next().await,
+        HostEvent::Message(_, PeerMessageKind::Thumbs, _)
+    ));
+
+    assert!(host
+        .handle
+        .send_op_result(&conn_id, json!({"type": "rejected", "seq": 1})));
+    assert_eq!(
+        c.next().await,
+        ClientEvent::Msg(HostMsg::OpResult {
+            payload: json!({"type": "rejected", "seq": 1})
+        })
+    );
+    assert!(!host.handle.send_op_result("no-such-conn", json!(null)));
+}
+
+#[tokio::test]
+async fn presence_is_cached_for_new_joiners() {
+    let mut host = host().await;
+    host.handle.publish_presence(json!({"locks": ["a"]}));
+    let (mut c, _) = joined(&mut host).await;
+    assert_eq!(
+        c.next().await,
+        ClientEvent::Msg(HostMsg::Presence {
+            seq: 1,
+            payload: json!({"locks": ["a"]})
+        })
+    );
+    host.handle.publish_presence(json!({"locks": []}));
+    assert_eq!(
+        c.next().await,
+        ClientEvent::Msg(HostMsg::Presence {
+            seq: 2,
+            payload: json!({"locks": []})
+        })
+    );
+}
+
+#[tokio::test]
+async fn peers_not_yet_accepted_cannot_edit_or_get_results() {
+    let mut host = host().await;
+    let mut c = join(host.addr(), host.pin(), CODE, "valid");
+    let HostEvent::Join(req) = host.next().await else {
+        panic!()
+    };
+    host.handle.resolve(&req.conn_id, JoinDecision::Pending);
+    assert_eq!(
+        c.next_after_connect().await,
+        ClientEvent::Msg(HostMsg::Pending)
+    );
+
+    assert!(!host.handle.send_op_result(&req.conn_id, json!({})));
+    c.handle.send_op(json!({"seq": 1}));
+    c.handle.send_presence(json!({}));
+    c.handle.send_live(json!({}));
+    assert!(timeout(Duration::from_millis(300), host.events.recv())
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn a_flood_of_edits_is_cut_off_at_the_message_budget() {
+    let mut host = host().await;
+    let (c, _) = joined(&mut host).await;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let burst = MESSAGE_BURST as u64;
+    let sent = burst * 3;
+    for seq in 0..sent {
+        c.handle.send_op(json!({ "seq": seq }));
+    }
+    let mut relayed = 0u64;
+    while let Ok(Some(event)) = timeout(Duration::from_millis(300), host.events.recv()).await {
+        if matches!(event, HostEvent::Message(_, PeerMessageKind::Op, _)) {
+            relayed += 1;
+        }
+    }
+    assert!(relayed >= burst, "the burst gets through ({relayed})");
+    assert!(relayed < sent, "the flood is cut off ({relayed})");
+}
+
+#[tokio::test]
+async fn media_moves_from_collaborator_to_host_and_back() {
+    let mut host = host().await;
+    let (mut c, conn_id) = joined(&mut host).await;
+    let content: Vec<u8> = (0..(crate::transfer::CHUNK_BYTES * 2 + 99))
+        .map(|i| (i % 241) as u8)
+        .collect();
+
+    // Host asks the collaborator for a file it added.
+    let src = temp_dir("media");
+    let path = src.join("clip.mp4");
+    std::fs::write(&path, &content).unwrap();
+    assert!(host.handle.send_file(
+        &conn_id,
+        FileMsg::Request {
+            transfer_id: "t1".into(),
+            key: json!({"mediaAssetId": "m1"}),
+        },
+    ));
+    let ClientEvent::File(FileEvent::Request { transfer_id, key }) = c.next().await else {
+        panic!("expected a file request")
+    };
+    assert_eq!(key, json!({"mediaAssetId": "m1"}));
+    // The collaborator's app resolves the key to its own file and serves it.
+    let offer = c.transfers.serve(&transfer_id, &path).unwrap();
+    c.handle.send_file(offer);
+    let HostEvent::File(from, FileEvent::Offer { hash, size, .. }) = host.next().await else {
+        panic!("expected an offer")
+    };
+    assert_eq!(from, conn_id);
+    let Accepted::Pull(pull) = host.transfers.accept("t1", &hash, size, "mp4").unwrap() else {
+        panic!()
+    };
+    host.handle.send_file(&conn_id, pull);
+    let done = loop {
+        match host.next().await {
+            HostEvent::File(_, FileEvent::Progress { .. }) => {}
+            HostEvent::File(_, event) => break event,
+            other => panic!("unexpected {other:?}"),
+        }
+    };
+    let FileEvent::Done { path: received, .. } = done else {
+        panic!("expected done, got {done:?}")
+    };
+    assert_eq!(std::fs::read(&received).unwrap(), content);
+
+    // And the other way: the collaborator pulls the same file from the host.
+    c.handle.send_file(FileMsg::Request {
+        transfer_id: "t2".into(),
+        key: json!({"mediaAssetId": "m1"}),
+    });
+    let HostEvent::File(_, FileEvent::Request { transfer_id, .. }) = host.next().await else {
+        panic!("expected a request")
+    };
+    let offer = host
+        .transfers
+        .serve(&transfer_id, std::path::Path::new(&received))
+        .unwrap();
+    host.handle.send_file(&conn_id, offer);
+    let ClientEvent::File(FileEvent::Offer { hash, size, .. }) = c.next().await else {
+        panic!("expected an offer")
+    };
+    let Accepted::Pull(pull) = c.transfers.accept("t2", &hash, size, "mp4").unwrap() else {
+        panic!()
+    };
+    c.handle.send_file(pull);
+    let done = loop {
+        match c.next().await {
+            ClientEvent::File(FileEvent::Progress { .. }) => {}
+            ClientEvent::File(event) => break event,
+            other => panic!("unexpected {other:?}"),
+        }
+    };
+    let FileEvent::Done { path, .. } = done else {
+        panic!("expected done, got {done:?}")
+    };
+    assert_eq!(std::fs::read(path).unwrap(), content);
+}
+
+#[tokio::test]
+async fn pending_peers_get_no_files() {
+    let mut host = host().await;
+    let mut c = join(host.addr(), host.pin(), CODE, "valid");
+    let HostEvent::Join(req) = host.next().await else {
+        panic!()
+    };
+    host.handle.resolve(&req.conn_id, JoinDecision::Pending);
+    assert_eq!(
+        c.next_after_connect().await,
+        ClientEvent::Msg(HostMsg::Pending)
+    );
+    assert!(!host.handle.send_file(
+        &req.conn_id,
+        FileMsg::Request {
+            transfer_id: "t".into(),
+            key: json!(null),
+        },
+    ));
+    c.handle.send_file(FileMsg::Request {
+        transfer_id: "t".into(),
+        key: json!(null),
+    });
+    assert!(timeout(Duration::from_millis(300), host.events.recv())
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn resources_and_catalog_are_cached_for_new_joiners() {
+    let mut host = host().await;
+    host.handle.publish_resources(json!({"songs": ["s"]}));
+    host.handle.publish_catalog(json!({"files": ["f"]}));
+    let (mut c, _) = joined(&mut host).await;
+    assert_eq!(
+        c.next().await,
+        ClientEvent::Msg(HostMsg::Resources {
+            seq: 1,
+            payload: json!({"songs": ["s"]})
+        })
+    );
+    assert_eq!(
+        c.next().await,
+        ClientEvent::Msg(HostMsg::Catalog {
+            seq: 2,
+            payload: json!({"files": ["f"]})
+        })
+    );
 }

@@ -114,14 +114,7 @@ export function SlideThemePicker() {
             <SelectContent>
               <SelectItem value="all">{t("themePicker.allTypes")}</SelectItem>
               {(
-                [
-                  "scripture",
-                  "song",
-                  "countdown",
-                  "sermon",
-                  "overlay",
-                  "announcement",
-                ] as ThemeType[]
+                ["scripture", "song", "countdown", "overlay"] as ThemeType[]
               ).map((value) => (
                 <SelectItem key={value} value={value}>
                   {t(`themeTypes.${value}`)}

@@ -39,6 +39,20 @@
     "slidesNoMatch": "Ninguna diapositiva coincide con tu búsqueda.",
     "versePlaceholder": "Buscar texto de versículo…",
     "quickNavPlaceholder": "Escribe: J → Juan 3:16",
+    "picker": {
+      "book": "Libro",
+      "chapter": "Capítulo",
+      "verse": "Versículo",
+      "searchBook": "Buscar libros…",
+      "searchChapter": "Buscar capítulos…",
+      "searchVerse": "Buscar versículos…",
+      "noResults": "Sin coincidencias"
+    },
+    "mode": {
+      "label": "Estilo de búsqueda",
+      "dropdowns": "Elegir",
+      "dropdownsHint": "Elegir libro, capítulo y versículo en listas"
+    },
     "addToQueue": "Añadir a la cola",
     "alreadyInQueue": "Ya está en la cola",
     "addToSchedule": "Añadir al programa",
@@ -145,7 +159,10 @@
     "loadFailed": "No se pudo cargar este medio",
     "jumpTo": "Ir a {{time}}",
     "loop": "Bucle",
-    "setIn": "Definir punto de entrada — Salir en vivo empieza aquí"
+    "setIn": "Definir punto de entrada — Salir en vivo empieza aquí",
+    "play": "Reproducir",
+    "pause": "Pausa",
+    "sync": "Sincronizar la vista previa y la pantalla en vivo con la posición de la salida"
   },
   "transcript": {
     "title": "Transcripción en directo",
@@ -156,6 +173,11 @@
     "starting": "Iniciando…",
     "startTitle": "Iniciar transcripción (T)",
     "start": "Iniciar transcripción",
-    "connection": { "connected": "Transcripción conectada", "connecting": "Conectando a la transcripción", "disconnected": "Transcripción desconectada", "error": "Error de conexión de la transcripción" }
+    "connection": {
+      "connected": "Transcripción conectada",
+      "connecting": "Conectando a la transcripción",
+      "disconnected": "Transcripción desconectada",
+      "error": "Error de conexión de la transcripción"
+    }
   }
 }

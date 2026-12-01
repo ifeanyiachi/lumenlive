@@ -15,6 +15,7 @@ import {
 import { Switch } from "@/components/ui/switch"
 import * as collab from "@/lib/collab"
 import { cn } from "@/lib/utils"
+import { useCollabLiveStore } from "@/stores/collab-live-store"
 import { useCollabStore } from "@/stores/collab-store"
 import {
   canUseCollaboration,
@@ -30,7 +31,9 @@ import type {
   LiveEditingMode,
 } from "@/types/collab"
 
+import { ActivityLog } from "@/components/collab/activity-log"
 import { HostingCard } from "@/components/collab/hosting-card"
+import { SharedFolderRow } from "@/components/collab/shared-folder-row"
 import { JoinCard } from "@/components/collab/join-card"
 import { NetworkCheck } from "@/components/collab/network-check"
 
@@ -378,6 +381,53 @@ function GoLiveGroup() {
         checked={urgentPushEnabled}
         onCheckedChange={setUrgentPushEnabled}
       />
+      <MediaLimitRow />
+    </div>
+  )
+}
+
+/** Largest media file a volunteer's item may copy to this machine. */
+function MediaLimitRow() {
+  const { t } = useTranslation("settings")
+  const limit = useCollabStore((s) => s.policy.mediaSyncMaxMb)
+  const setLimit = useCollabStore((s) => s.setMediaSyncMaxMb)
+  const choices: number[] = (
+    collab.MEDIA_SYNC_LIMITS_MB as readonly number[]
+  ).includes(limit)
+    ? [...collab.MEDIA_SYNC_LIMITS_MB]
+    : [...collab.MEDIA_SYNC_LIMITS_MB, limit]
+  const label = (mb: number) =>
+    mb === 0
+      ? t("collaboration.media.limit.none")
+      : mb >= 1024
+        ? t("collaboration.media.limit.gb", { count: mb / 1024 })
+        : t("collaboration.media.limit.mb", { count: mb })
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-xs font-medium text-foreground">
+          {t("collaboration.media.limit.title")}
+        </span>
+        <span className="text-[0.625rem] leading-relaxed text-muted-foreground">
+          {t("collaboration.media.limit.description")}
+        </span>
+      </span>
+      <Select value={String(limit)} onValueChange={(v) => setLimit(Number(v))}>
+        <SelectTrigger
+          size="sm"
+          className="w-28 shrink-0 text-xs"
+          aria-label={t("collaboration.media.limit.title")}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {choices.map((mb) => (
+            <SelectItem key={mb} value={String(mb)} className="text-xs">
+              {label(mb)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   )
 }
@@ -599,8 +649,26 @@ function ThisMachineGroup({ entitled }: { entitled: boolean }) {
         </div>
       )}
       <HostingCard entitled={entitled} />
+      <SharedFolderRow />
       <JoinCard entitled={entitled} />
       <NetworkCheck />
+    </div>
+  )
+}
+
+/** What volunteers put on screen: only meaningful once hosting has started. */
+function ActivityGroup() {
+  const { t } = useTranslation("settings")
+  const hosting = useCollabSessionStore((s) => s.host !== null)
+  const hasEntries = useCollabLiveStore((s) => s.activity.length > 0)
+  if (!hosting && !hasEntries) return null
+  return (
+    <div className="flex flex-col gap-3">
+      <GroupLabel>{t("collaboration.activity.label")}</GroupLabel>
+      <p className="text-[0.625rem] leading-relaxed text-muted-foreground">
+        {t("collaboration.activity.description")}
+      </p>
+      <ActivityLog />
     </div>
   )
 }
@@ -624,6 +692,7 @@ export function CollaborationSection() {
         </div>
       )}
       <ThisMachineGroup entitled={entitled} />
+      <ActivityGroup />
       <SessionGroup />
       <EditingGroup />
       <GoLiveGroup />

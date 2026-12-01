@@ -1,3 +1,4 @@
+import type { UndoHistory } from "@/lib/collab/undo"
 import type { ServiceSchedule, ScheduleItem } from "@/types/schedule"
 import type { Presentation } from "@/types/slide"
 
@@ -27,6 +28,12 @@ export interface ScheduleState {
    * regenerating per step. Cleared whenever a non-song item goes live.
    */
   activeSongDeck: { itemId: string; deck: Presentation } | null
+  /**
+   * This user's undo/redo history of content edits, per schedule id. Ops,
+   * not snapshots, so undo never reverts what collaborators did (see
+   * `lib/collab/undo`). In memory only.
+   */
+  undoHistory: Record<string, UndoHistory>
 
   createSchedule: (name?: string) => string
   /**
@@ -125,4 +132,9 @@ export interface ScheduleState {
   presentItem: (item: ScheduleItem) => Promise<void>
 
   getActiveSchedule: () => ServiceSchedule | undefined
+
+  /** Undo this user's last edit to the schedule; false when there is none. */
+  undo: (scheduleId: string) => boolean
+  /** Redo the last undone edit; false when there is none. */
+  redo: (scheduleId: string) => boolean
 }

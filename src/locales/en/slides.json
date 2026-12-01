@@ -51,9 +51,7 @@
     "scripture": "Scripture",
     "song": "Song / Lyrics",
     "countdown": "Countdown",
-    "sermon": "Sermon",
-    "overlay": "Overlay",
-    "announcement": "Announcement"
+    "overlay": "Overlay"
   },
   "themePicker": {
     "applyTheme": "Apply theme",
@@ -306,8 +304,6 @@
     "songTheme": "Song Theme",
     "countdownTheme": "Countdown Theme",
     "overlayTheme": "Overlay Theme",
-    "announcementTheme": "Announcement Theme",
-    "sermonTheme": "Sermon Theme",
     "scripturePlaceholder": "a scripture placeholder",
     "lyrics": "Lyrics",
     "lyricsPlaceholder": "a lyrics placeholder",
@@ -316,8 +312,10 @@
     "titlePlaceholder": "a title placeholder",
     "body": "Body",
     "bodyPlaceholder": "a body placeholder",
-    "points": "Points",
-    "pointsPlaceholder": "a points placeholder",
+    "alertText": "Alert text",
+    "alertTextHint": "When an alert uses this theme, its name goes in the Title box and its message in the Message box.",
+    "addMessageBox": "Add message box",
+    "message": "Message",
     "compositing": "Compositing",
     "overlayTransparent": "Background is transparent — this overlay will composite over the live output. Add a lower-third bar, title, or logo as decoration.",
     "overlayOpaque": "An overlay must have a transparent background or it will hide the live output behind it.",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { CollabPolicy, CollabRole, DeviceRecord } from "@/types/collab"
-import type { AdminAction } from "@/types/collab-session"
+import type { AdminAction, EditRequest } from "@/types/collab-session"
 import type { ServiceSchedule } from "@/types/schedule"
 
 import {
@@ -58,6 +58,14 @@ describe("parseAdminAction", () => {
       { type: "setExcluded", deviceId: "d", excluded: false, extra: 1 },
       { type: "setExcluded", deviceId: "d", excluded: false },
     ],
+    [
+      { type: "approveEdit", requestId: "r" },
+      { type: "approveEdit", requestId: "r" },
+    ],
+    [
+      { type: "declineEdit", requestId: "r" },
+      { type: "declineEdit", requestId: "r" },
+    ],
   ])("accepts %j", (raw, expected) => {
     expect(parseAdminAction(raw)).toEqual(expected)
   })
@@ -71,6 +79,8 @@ describe("parseAdminAction", () => {
     { type: "setRole", deviceId: "d", role: "admin" },
     { type: "setBlocked", deviceId: "d", blocked: "yes" },
     { type: "setExcluded", excluded: true },
+    { type: "approveEdit" },
+    { type: "declineEdit", requestId: 5 },
     { type: "deleteEverything" },
   ])("rejects %j", (raw) => {
     expect(parseAdminAction(raw)).toBeNull()
@@ -106,10 +116,22 @@ describe("authorizeAdminAction", () => {
     ).toEqual(ok)
   })
 
+  it("lets a co-host answer edit requests", () => {
+    expect(
+      authorizeAdminAction(p, "co", { type: "approveEdit", requestId: "r" })
+    ).toEqual(ok)
+    expect(
+      authorizeAdminAction(p, "co", { type: "declineEdit", requestId: "r" })
+    ).toEqual(ok)
+  })
+
   it("refuses everything from devices that aren't co-hosts", () => {
     for (const actor of ["op", "viewer", "unknown"]) {
       expect(
         authorizeAdminAction(p, actor, { type: "approve", connId: "x" })
+      ).toEqual({ ok: false, reason: "not-cohost" })
+      expect(
+        authorizeAdminAction(p, actor, { type: "approveEdit", requestId: "r" })
       ).toEqual({ ok: false, reason: "not-cohost" })
     }
   })
@@ -193,6 +215,38 @@ describe("buildAdminState", () => {
     })
     expect(byId.co!.manageable).toBe(false)
     expect(byId["other-cohost"]!.manageable).toBe(false)
+    expect(state.editRequests).toEqual([])
+  })
+
+  it("lists other people's edit requests without the ops", () => {
+    const request = (requestId: string, deviceId: string): EditRequest => ({
+      requestId,
+      connId: `conn-${deviceId}`,
+      deviceId,
+      clientId: `client-${deviceId}`,
+      name: deviceId,
+      op: {
+        type: "removeItems",
+        scheduleId: "s",
+        itemIds: ["x"],
+        at: 1,
+      },
+      summary: { action: "removeItems", itemLabel: "X", count: 1 },
+      createdAt: 0,
+      expiresAt: 15_000,
+    })
+    const state = buildAdminState(p, [], [], sunday, "co", [
+      request("r1", "op"),
+      request("r2", "co"),
+    ])
+    expect(state.editRequests).toEqual([
+      {
+        requestId: "r1",
+        name: "op",
+        summary: { action: "removeItems", itemLabel: "X", count: 1 },
+        expiresAt: 15_000,
+      },
+    ])
   })
 })
 

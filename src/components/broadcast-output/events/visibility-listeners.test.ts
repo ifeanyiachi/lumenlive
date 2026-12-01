@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
+import { createVideoUsage } from "@/lib/slide-renderer/videos"
 import { registerVisibilityListeners } from "./visibility-listeners"
 import { BROADCAST_EVENTS } from "@/services/broadcast-content-gateway"
 import { ASSET_REVEAL_FALLBACK_MS } from "@/lib/broadcast-output/asset-cache"
@@ -92,6 +93,14 @@ function makeRuntime() {
   return {
     imageCacheRef: { current: new Map<string, HTMLImageElement>() },
     videoCacheRef: { current: new Map<string, HTMLVideoElement>() },
+    videoUsageRef: { current: createVideoUsage() },
+    blackoutRef: { current: false },
+    showLogoRef: { current: false },
+    clearForegroundRef: { current: false },
+    logoPathRef: { current: null as string | null },
+    logoImgRef: { current: null as HTMLImageElement | null },
+    activeMode: { current: "slide" as "slide" | "media" },
+    latestSlide: { current: null },
     baseThemeRef: { current: null as Theme | null },
     drawRef: { current: vi.fn() },
     pushNdiBurst: vi.fn(),
@@ -106,7 +115,7 @@ function makeRenderLoop() {
 }
 
 const theme = (id: string, background: SlideBackground): Theme =>
-  ({ id, name: id, background }) as unknown as Theme
+  ({ id, name: id, background, elements: [] }) as unknown as Theme
 
 function fireTheme(t: Theme) {
   handlers.get(BROADCAST_EVENTS.baseTheme)!({ payload: { theme: t } })
@@ -238,5 +247,120 @@ describe("base-theme reveal gate", () => {
 
     images.at(-1)!.onload!()
     expect(rt.drawRef.current).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("base-theme videos", () => {
+  const withVideoElement = (id: string, url: string): Theme =>
+    ({
+      id,
+      name: id,
+      background: { type: "solid", color: "#000" },
+      elements: [
+        { id: "v", type: "video", videoUrl: url, muted: true, loop: true },
+      ],
+    }) as unknown as Theme
+
+  it("plays a video element in the backdrop and runs the baseVideo loop", () => {
+    const t = withVideoElement("logo", "logo.mp4")
+    fireTheme(t)
+    // A solid background swaps immediately; the element video loads alongside.
+    expect(rt.baseThemeRef.current).toBe(t)
+    expect(rt.videoCacheRef.current.get("logo.mp4")).toBeDefined()
+    expect(renderLoop.activate).toHaveBeenCalledWith("baseVideo", {
+      push: false,
+    })
+  })
+
+  it("pauses the old backdrop's video at the swap, unless the slide uses it", () => {
+    fireTheme(withVideoElement("a", "a.mp4"))
+    fireTheme(withVideoElement("b", "b.mp4"))
+    const a = rt.videoCacheRef.current.get("a.mp4") as unknown as {
+      pause: ReturnType<typeof vi.fn>
+    }
+    expect(a.pause).toHaveBeenCalled()
+
+    rt.videoUsageRef.current.set("slide", ["shared.mp4"])
+    fireTheme(withVideoElement("c", "shared.mp4"))
+    fireTheme(withVideoElement("d", "d.mp4"))
+    const shared = rt.videoCacheRef.current.get("shared.mp4") as unknown as {
+      pause: ReturnType<typeof vi.fn>
+    }
+    expect(shared.pause).not.toHaveBeenCalled()
+  })
+})
+
+describe("Black / Logo / Clear pause and resume", () => {
+  interface HeldVideo {
+    paused: boolean
+    currentTime: number
+    play: ReturnType<typeof vi.fn>
+    pause: ReturnType<typeof vi.fn>
+  }
+  const held = (): HeldVideo => {
+    const v: HeldVideo = {
+      paused: false,
+      currentTime: 42,
+      play: vi.fn(() => {
+        v.paused = false
+        return Promise.resolve()
+      }),
+      pause: vi.fn(() => {
+        v.paused = true
+      }),
+    }
+    return v
+  }
+  const fireVisibility = (p: {
+    blackout?: boolean
+    clear?: boolean
+    logo?: boolean
+  }) =>
+    handlers.get(BROADCAST_EVENTS.outputVisibility)!({
+      payload: {
+        blackout: !!p.blackout,
+        clear: !!p.clear,
+        logo: !!p.logo,
+        logoImagePath: null,
+      },
+    })
+
+  let slideVid: HeldVideo
+  let baseVid: HeldVideo
+  let overlayVid: HeldVideo
+  beforeEach(() => {
+    slideVid = held()
+    baseVid = held()
+    overlayVid = held()
+    const cache = rt.videoCacheRef.current
+    cache.set("slide.mp4", slideVid as unknown as HTMLVideoElement)
+    cache.set("base.mp4", baseVid as unknown as HTMLVideoElement)
+    cache.set("overlay.mp4", overlayVid as unknown as HTMLVideoElement)
+    const usage = rt.videoUsageRef.current
+    usage.set("slide", ["slide.mp4"])
+    usage.set("base", ["base.mp4"])
+    usage.set("overlays", ["overlay.mp4"])
+  })
+
+  it("Black pauses every video, and lifting it resumes them without seeking", () => {
+    fireVisibility({ blackout: true })
+    expect(slideVid.paused && overlayVid.paused && baseVid.paused).toBe(true)
+
+    fireVisibility({})
+    expect(slideVid.play).toHaveBeenCalled()
+    expect(overlayVid.play).toHaveBeenCalled()
+    expect(slideVid.currentTime).toBe(42)
+  })
+
+  it("Logo pauses everything too", () => {
+    fireVisibility({ logo: true })
+    expect(slideVid.paused && overlayVid.paused && baseVid.paused).toBe(true)
+  })
+
+  it("Clear holds the slide's videos but plays the backdrop and overlays", () => {
+    fireVisibility({ clear: true })
+    expect(slideVid.paused).toBe(true)
+    expect(baseVid.pause).not.toHaveBeenCalled()
+    expect(overlayVid.pause).not.toHaveBeenCalled()
   })
 })

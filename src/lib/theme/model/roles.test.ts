@@ -78,13 +78,8 @@ const scripture: SlideElement = {
 }
 
 describe("role helpers", () => {
-  it("exposes the four text placeholder roles", () => {
-    expect(TEXT_PLACEHOLDER_ROLES).toEqual([
-      "lyrics",
-      "title",
-      "points",
-      "body",
-    ])
+  it("exposes the three text placeholder roles", () => {
+    expect(TEXT_PLACEHOLDER_ROLES).toEqual(["lyrics", "title", "body"])
   })
 
   it("isTextRole narrows only matching text elements", () => {

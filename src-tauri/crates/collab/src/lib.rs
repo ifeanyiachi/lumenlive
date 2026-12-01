@@ -15,6 +15,7 @@ pub mod protocol;
 pub mod ratelimit;
 pub mod server;
 pub mod tls;
+pub mod transfer;
 
 #[cfg(test)]
 mod e2e_tests;

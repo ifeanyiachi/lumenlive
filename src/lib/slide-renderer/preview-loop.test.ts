@@ -178,6 +178,43 @@ describe("runSlidePreviewEffect", () => {
     expect(ensureSpy.mock.calls[0][1]).toBe(draw)
   })
 
+  it("plays video elements muted and loops while they are on the slide", () => {
+    const created = fakeVideo()
+    const createEl = vi
+      .spyOn(document, "createElement")
+      .mockReturnValue(created as unknown as HTMLElement)
+    try {
+      const draw = vi.fn()
+      const refs = makeRefs()
+      const slide = {
+        background: { type: "solid" },
+        elements: [
+          { type: "video", videoUrl: "clip.mp4", muted: false, loop: true },
+        ],
+      } as unknown as Slide
+      runSlidePreviewEffect(slide, draw, refs)
+      // The operator preview never plays audio.
+      expect(created.muted).toBe(true)
+      expect(refs.videoCache.get("clip.mp4")).toBe(created)
+      expect(rafQueue).toHaveLength(1) // redraw loop running
+      created.onloadeddata?.()
+      expect(created.play).toHaveBeenCalled()
+    } finally {
+      createEl.mockRestore()
+    }
+  })
+
+  it("pauses cached videos the new slide no longer uses", () => {
+    const stale = fakeVideo()
+    const kept = fakeVideo()
+    const refs = makeRefs()
+    refs.videoCache.set("stale.mp4", stale as unknown as HTMLVideoElement)
+    refs.videoCache.set("bg.mp4", kept as unknown as HTMLVideoElement)
+    runSlidePreviewEffect(videoSlide("bg.mp4"), vi.fn(), refs)
+    expect(stale.pause).toHaveBeenCalled()
+    expect(kept.pause).not.toHaveBeenCalled()
+  })
+
   it("pauses the previously-playing video when re-run", () => {
     const prev = fakeVideo()
     const refs = makeRefs({

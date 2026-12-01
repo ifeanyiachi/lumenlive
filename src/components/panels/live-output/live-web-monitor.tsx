@@ -3,6 +3,13 @@ import { useTranslation } from "react-i18next"
 import { useBroadcastStore } from "@/stores"
 import type { LiveWeb } from "@/stores/broadcast-store"
 import { useYouTubePlayer } from "@/hooks/use-youtube-player"
+import {
+  followYouTubeClock,
+  snapYouTubeClock,
+  YT_PLAYING,
+} from "@/lib/live-output/playback-sync"
+import { useMonitorSync } from "@/hooks/use-monitor-sync"
+import { MonitorSyncButton } from "@/components/panels/monitor-sync-button"
 import { GlobeIcon, PauseIcon, PlayIcon } from "lucide-react"
 
 /**
@@ -25,7 +32,7 @@ export function LiveWebMonitor({
     () => `yt-live-${web.videoId ?? "web"}`,
     [web.videoId]
   )
-  const { state, loadVideo, play, pause, seekTo, toggleMute } =
+  const { state, loadVideo, getPlayer, play, pause, seekTo, toggleMute } =
     useYouTubePlayer(containerId)
   const webTransport = useBroadcastStore((s) => s.webTransport)
   const startRequestedRef = useRef<string | null>(null)
@@ -50,12 +57,10 @@ export function LiveWebMonitor({
     }
     if (startRequestedRef.current === web.videoId) return
     startRequestedRef.current = web.videoId!
-    // Resume the operator mirror immediately as well as the audience player.
-    // The output window may still be rebuilding its iframe after an off→on
-    // transition, so waiting for its first progress echo can leave this panel
-    // stuck behind a stale `playing: false` update.
+    // Cue this mirror on the in-point but don't roll it: the output window is
+    // usually still rebuilding its iframe, so starting here too ran this panel
+    // seconds ahead of air. It rolls on the output's first playing echo below.
     seekTo(web.startTime ?? 0)
-    play()
     sendWeb("seek", { position: web.startTime ?? 0 })
     sendWeb("play")
   }, [
@@ -64,26 +69,33 @@ export function LiveWebMonitor({
     state.isReady,
     web.videoId,
     web.startTime,
-    play,
     seekTo,
     sendWeb,
   ])
 
   // Start this operator mirror only after the external output confirms that it
-  // is playing, then keep it aligned to the echoed output position.
+  // is playing, then keep it aligned to the output's projected position. Runs
+  // once per echo — not on this player's own 250ms position poll, which would
+  // compare a fresh local time against an ageing echo and seek backwards.
+  const lastSeekAtRef = useRef(Number.NEGATIVE_INFINITY)
   useEffect(() => {
     if (!isYouTube || !onAir || !state.isReady || !webTransport) return
+    const player = getPlayer()
+    if (!player) return
     if (webTransport.playing) {
-      // The first playing echo acknowledges the explicit resume request above.
-      // From this point onward the output is authoritative for drift correction.
+      // The first playing echo acknowledges the start request above. From this
+      // point onward the output is authoritative for drift correction.
       startRequestedRef.current = null
-      if (Math.abs(state.currentTime - webTransport.position) > 0.1) {
-        seekTo(webTransport.position)
-      }
-      if (!state.isPlaying) play()
+      lastSeekAtRef.current = followYouTubeClock(
+        player,
+        webTransport,
+        Date.now(),
+        lastSeekAtRef.current
+      )
+      if (player.getPlayerState() !== YT_PLAYING) play()
     } else {
       // Do not let the stale paused echo generated while the output iframe is
-      // being recreated undo the off→on resume request.
+      // being recreated undo the start request.
       if (startRequestedRef.current === web.videoId) return
       pause()
     }
@@ -91,13 +103,11 @@ export function LiveWebMonitor({
     isYouTube,
     onAir,
     state.isReady,
-    state.isPlaying,
-    state.currentTime,
     webTransport,
     web.videoId,
+    getPlayer,
     pause,
     play,
-    seekTo,
   ])
   useEffect(() => {
     if (!onAir) {
@@ -106,17 +116,28 @@ export function LiveWebMonitor({
     }
   }, [onAir, pause, sendWeb])
 
+  // Sync button (here or in the Program preview): snap to the output now. The
+  // returned seek time feeds the follower's cooldown so it doesn't chase the
+  // re-buffer this seek causes.
+  useMonitorSync(() => {
+    const player = getPlayer()
+    const out = useBroadcastStore.getState().webTransport
+    if (!player || !out || !onAir || !state.isReady) return
+    lastSeekAtRef.current = snapYouTubeClock(player, out, Date.now())
+  })
+
   const togglePlay = useCallback(() => {
     if (state.isPlaying) {
       startRequestedRef.current = null
       pause()
       sendWeb("pause")
     } else {
+      // Only the output is told to play; this mirror rolls on its playing echo
+      // so it can't run ahead of air.
       startRequestedRef.current = web.videoId ?? null
-      play()
       sendWeb("play")
     }
-  }, [state.isPlaying, web.videoId, pause, play, sendWeb])
+  }, [state.isPlaying, web.videoId, pause, sendWeb])
 
   if (!isYouTube)
     return (
@@ -147,6 +168,10 @@ export function LiveWebMonitor({
           {t("liveWeb.youtube")}
         </span>
       </div>
+      <MonitorSyncButton
+        disabled={!state.isReady || !onAir}
+        className="absolute right-12 bottom-3.5 z-20"
+      />
       <button
         type="button"
         onClick={togglePlay}

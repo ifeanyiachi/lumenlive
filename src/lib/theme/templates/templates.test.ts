@@ -15,15 +15,8 @@ function seqIds() {
 }
 
 describe("theme templates", () => {
-  it("exposes the six types in canonical order, no 'general'", () => {
-    expect(THEME_TYPES).toEqual([
-      "scripture",
-      "song",
-      "countdown",
-      "sermon",
-      "overlay",
-      "announcement",
-    ])
+  it("exposes the four types in canonical order, no 'general'", () => {
+    expect(THEME_TYPES).toEqual(["scripture", "song", "countdown", "overlay"])
   })
 
   it.each(THEME_TYPES)("%s template is a valid, editable seed", (type) => {
@@ -51,18 +44,6 @@ describe("theme templates", () => {
   it("countdown template carries a timer placeholder", () => {
     const theme = createThemeFromTemplate("countdown", seqIds())
     expect(hasTimerElement(theme.elements)).toBe(true)
-  })
-
-  it("sermon template carries title and points placeholders", () => {
-    const theme = createThemeFromTemplate("sermon", seqIds())
-    expect(hasTextRole(theme.elements, "title")).toBe(true)
-    expect(hasTextRole(theme.elements, "points")).toBe(true)
-  })
-
-  it("announcement template carries title and body placeholders", () => {
-    const theme = createThemeFromTemplate("announcement", seqIds())
-    expect(hasTextRole(theme.elements, "title")).toBe(true)
-    expect(hasTextRole(theme.elements, "body")).toBe(true)
   })
 
   it("overlay template has a transparent background", () => {

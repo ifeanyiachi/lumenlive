@@ -26,6 +26,10 @@ export const CONTENT_COLORS = {
   /** Default alert backgrounds. */
   alertRed: "#dc2626",
   alertBlue: "#2563eb",
+  /** Further one-tap alert background presets (all carry white text at ≥4.5:1). */
+  alertOrange: "#c2410c",
+  alertPurple: "#7c3aed",
+  alertGreen: "#15803d",
   /** Light card ground (lexicon cards, light announcement slides). */
   paper: "#f8fafc",
   /** Colour-picker saturation/value overlay. */
@@ -35,3 +39,13 @@ export const CONTENT_COLORS = {
   hueSpectrum:
     "linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)",
 } as const
+
+/** One-tap background swatches offered by the alert template editor. */
+export const ALERT_COLOR_PRESETS = [
+  CONTENT_COLORS.alertRed,
+  CONTENT_COLORS.alertOrange,
+  CONTENT_COLORS.alertBlue,
+  CONTENT_COLORS.alertPurple,
+  CONTENT_COLORS.alertGreen,
+  CONTENT_COLORS.black,
+] as const

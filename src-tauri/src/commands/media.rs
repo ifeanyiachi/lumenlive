@@ -49,7 +49,7 @@ const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp", 
 const VIDEO_EXTENSIONS: &[&str] = &["mp4", "webm", "mov", "avi", "mkv"];
 const AUDIO_EXTENSIONS: &[&str] = &["mp3", "wav", "ogg", "flac", "aac", "m4a", "wma"];
 
-fn classify_media(path: &Path) -> Option<&'static str> {
+pub(crate) fn classify_media(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_lowercase();
     let ext_ref: &str = &ext;
     if IMAGE_EXTENSIONS.contains(&ext_ref) {

@@ -4,6 +4,10 @@ import {
   scriptureElementToVerseStyle,
   type ScriptureRenderPayload,
 } from "@/lib/slide-renderer"
+import {
+  ensureSlideVideoFrames,
+  getSlideVideoFrameCache,
+} from "@/lib/slide-video-frame-cache"
 import { getSlideImageCache, ensureSlideImages } from "@/lib/slide-image-cache"
 import { slideHasAnimatedBackground } from "@/lib/slide-renderer/predicates"
 import { cn } from "@/lib/utils"
@@ -107,12 +111,13 @@ const SlideRow = memo(function SlideRow({
       THUMB_W * 2,
       THUMB_H * 2,
       getSlideImageCache(),
-      undefined,
+      getSlideVideoFrameCache(),
       { scriptureContent, frameTime: performance.now() }
     )
     if (slide.background.type === "image" && slide.background.imageUrl) {
       ensureSlideImages(slide.background.imageUrl, () => drawRef.current())
     }
+    ensureSlideVideoFrames(slide, () => drawRef.current())
   }, [slide, verse])
 
   useEffect(() => {

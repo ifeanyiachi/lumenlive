@@ -628,10 +628,11 @@
       "dismiss": "Cerrar",
       "theHost": "el anfitrión",
       "joined": "Unido a {{name}} como {{role}}",
-      "following": "Siguiendo a {{name}}",
+      "following": "Conectado a {{name}}",
       "status": {
         "connecting": "Conectando…",
-        "pending": "Esperando a que el anfitrión apruebe este dispositivo…"
+        "pending": "Esperando a que el anfitrión apruebe este dispositivo…",
+        "reconnecting": "Se perdió la conexión con el anfitrión. Reconectando…"
       }
     },
     "network": {
@@ -646,7 +647,12 @@
       "privateProfile": "Perfil de red de Windows: Privada (los voluntarios pueden conectarse).",
       "hostingAnnounced": "Alojando en el puerto {{port}} y visible en la red.",
       "hostingHidden": "Alojando en el puerto {{port}}, sin anunciar (los voluntarios necesitan el código de conexión).",
-      "isolationTip": "Si los voluntarios aún no pueden conectarse, puede que la Wi-Fi mantenga separados los dispositivos (habitual en redes de invitados). Usa la red del personal o un punto de acceso desde este equipo."
+      "isolationTip": "Si los voluntarios aún no pueden conectarse, puede que la Wi-Fi mantenga separados los dispositivos (habitual en redes de invitados). Usa la red del personal o un punto de acceso desde este equipo.",
+      "registry": {
+        "off": "La búsqueda por equipo está desactivada. Inicia sesión y elige tu equipo para que tus compañeros encuentren esta máquina incluso en redes que la ocultan.",
+        "registered": "La búsqueda por equipo está activada: los compañeros que iniciaron sesión en tu equipo pueden encontrar esta máquina.",
+        "unavailable": "La búsqueda por equipo no está disponible ahora. Los voluntarios aún pueden encontrar esta máquina en la red o con el código de conexión."
+      }
     },
     "end": {
       "refused": {
@@ -686,6 +692,141 @@
       "button": "Colaboradores de este servicio",
       "title": "Colaboradores de este servicio",
       "description": "Desactiva un dispositivo para dejarlo fuera mientras este servicio esté en vivo. Aún puede unirse a otros servicios."
+    },
+    "presence": {
+      "editing": "{{name}} está editando este elemento",
+      "viewing": "{{name}} está viendo este elemento",
+      "hostViewing": "{{name}} (anfitrión) está viendo este elemento"
+    },
+    "lock": {
+      "heldBy": "{{name}} está editando este elemento. Puedes verlo, pero no cambiarlo.",
+      "takeOver": "Tomar el control"
+    },
+    "edits": {
+      "request": "{{name}} quiere {{change}}",
+      "anItem": "un elemento",
+      "someone": "Alguien",
+      "change": {
+        "appendItem": "añadir «{{label}}»",
+        "insertItem": "añadir «{{label}}»",
+        "removeItems_one": "quitar «{{label}}»",
+        "removeItems_other": "quitar {{count}} elementos",
+        "updateItem": "cambiar «{{label}}»",
+        "moveItem": "mover «{{label}}»",
+        "renameSchedule": "renombrar el servicio a «{{label}}»",
+        "other": "cambiar el programa"
+      },
+      "rejected": {
+        "not-allowed": "El anfitrión no permite cambios en este momento.",
+        "not-shared": "El anfitrión ya no comparte este programa.",
+        "invalid": "Ese cambio ya no encaja en el programa."
+      },
+      "undone": "Se deshizo tu cambio. {{reason}}",
+      "requested": "Enviado al anfitrión para su aprobación.",
+      "approved": "El anfitrión aprobó tu cambio.",
+      "declined": {
+        "declined": "El anfitrión rechazó tu cambio.",
+        "timed-out": "El anfitrión no respondió a tiempo, así que tu cambio no se aplicó."
+      }
+    },
+    "live": {
+      "summary": "{{category}}: {{label}}",
+      "visibility": {
+        "blackout": "Poner la pantalla en negro",
+        "clear": "Despejar la pantalla",
+        "restore": "Volver a mostrar la pantalla"
+      },
+      "request": "{{name}} quiere poner en pantalla: {{what}}",
+      "urgentPushed": "{{name}} puso en pantalla (urgente): {{what}}",
+      "undo": "Deshacer",
+      "undoPush": "Deshacer lo de {{name}}",
+      "hosting_one": "Anfitrión · {{count}} voluntario",
+      "hosting_other": "Anfitrión · {{count}} voluntarios",
+      "notice": {
+        "applied": "Enviado a la pantalla.",
+        "appliedUrgent": "Enviado a la pantalla (urgente). El anfitrión puede deshacerlo.",
+        "requested": "Esperando la aprobación del anfitrión…",
+        "approved": "El anfitrión lo puso en pantalla.",
+        "denied": {
+          "not-allowed": "No puedes poner eso en pantalla en esta sesión.",
+          "unavailable": "Eso no puede ir a la pantalla: ya no está en el programa compartido.",
+          "declined": "El anfitrión lo rechazó.",
+          "timed-out": "El anfitrión no respondió a tiempo.",
+          "superseded": "Reemplazado por tu solicitud más reciente.",
+          "syncing": "Ese archivo multimedia aún se está copiando al anfitrión; inténtalo cuando termine."
+        },
+        "blocked": {
+          "not-on-schedule": "Añádelo primero al programa compartido y luego envíalo a la pantalla.",
+          "host-owns-output": "Solo el anfitrión enciende y apaga la salida."
+        }
+      }
+    },
+    "activity": {
+      "label": "Actividad",
+      "description": "Lo que los voluntarios pusieron en pantalla durante esta sesión.",
+      "empty": "Todavía nada.",
+      "line": "{{name}}: {{what}}",
+      "by": "por {{name}}",
+      "outcome": {
+        "applied": "en pantalla",
+        "urgent": "enviado (urgente)",
+        "approved": "aprobado",
+        "declined": "rechazado",
+        "timed-out": "sin respuesta",
+        "superseded": "reemplazado",
+        "refused": "no permitido",
+        "undone": "deshecho"
+      }
+    },
+    "media": {
+      "hint": "Este archivo multimedia se está copiando entre las máquinas de la sesión.",
+      "syncing": "Sincronizando {{percent}} %",
+      "state": {
+        "waiting": "Esperando…",
+        "failed": "Error de sincronización",
+        "too-large": "Demasiado grande",
+        "unavailable": "No disponible"
+      },
+      "blockedSyncing": "«{{name}}» aún se está copiando a esta máquina ({{percent}} %). Podrá salir en pantalla cuando termine.",
+      "blockedMissing": "«{{name}}» no está en esta máquina, así que no puede salir en pantalla.",
+      "limit": {
+        "title": "Archivo multimedia más grande que pueden enviar los voluntarios",
+        "description": "Lo que añade un voluntario se copia a esta máquina antes de poder salir en pantalla. Los archivos más grandes se quedan en su máquina.",
+        "none": "Sin límite",
+        "mb": "{{count}} MB",
+        "gb": "{{count}} GB"
+      }
+    },
+    "files": {
+      "button": "Archivos compartidos del anfitrión",
+      "title": "Archivos compartidos: {{name}}",
+      "folder": "carpeta del anfitrión",
+      "description": "Archivos que el anfitrión comparte con esta sesión. Añade uno al programa —se reproduce desde la copia del anfitrión— o envía un archivo al anfitrión.",
+      "search": "Buscar archivos",
+      "send": "Enviar un archivo",
+      "empty": "No hay archivos multimedia en la carpeta compartida del anfitrión.",
+      "loading": "Esperando la lista de archivos del anfitrión…",
+      "add": "Añadir",
+      "added": "Añadido",
+      "offer": "{{name}} quiere enviar «{{file}}» ({{size}}) a tu carpeta compartida",
+      "accept": "Aceptar",
+      "sent": "«{{file}}» está esperando que el anfitrión lo acepte.",
+      "done": "«{{file}}» ya está en la carpeta compartida del anfitrión.",
+      "declined": {
+        "declined": "El anfitrión no aceptó «{{file}}».",
+        "not-allowed": "No puedes enviar archivos al anfitrión en esta sesión.",
+        "too-large": "«{{file}}» es más grande de lo que acepta el anfitrión.",
+        "failed": "No se pudo enviar «{{file}}».",
+        "disconnected": "«{{file}}» no se envió: se perdió la conexión."
+      },
+      "hostTitle": "Carpeta compartida",
+      "hostDescription": "Los voluntarios pueden ver esta carpeta, añadir sus archivos al programa y enviarle archivos (tú apruebas cada uno). No se comparte nada fuera de ella.",
+      "default": "biblioteca multimedia",
+      "count_one": "{{count}} archivo multimedia",
+      "count_other": "{{count}} archivos multimedia",
+      "change": "Elegir carpeta…",
+      "useLibrary": "Usar la biblioteca multimedia",
+      "open": "Abrir carpeta"
     }
   }
 }

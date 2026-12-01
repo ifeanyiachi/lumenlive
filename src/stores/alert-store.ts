@@ -6,7 +6,10 @@ import {
   broadcastOutputEvent,
   BROADCAST_EVENTS,
 } from "@/services/broadcast-content-gateway"
+import { resolveAlertTheme } from "@/lib/theme/resolve"
 import { useBroadcastStore } from "./broadcast-store"
+import { useThemesStore } from "./themes"
+import { liveIntercept } from "./live-intercept"
 
 interface AlertState {
   templates: AlertTemplate[]
@@ -18,6 +21,11 @@ interface AlertState {
   deleteTemplate: (id: string) => void
 
   showAlert: (templateId: string, message: string) => void
+  /**
+   * Show an alert with a template that may not be in this machine's list —
+   * a collaboration host showing a collaborator's alert. Never intercepted.
+   */
+  showAlertWith: (template: AlertTemplate, message: string) => void
   dismissAlert: (alertId: string) => void
   dismissAll: () => void
   setTriggerOpen: (open: boolean) => void
@@ -46,7 +54,13 @@ export const useAlertStore = create<AlertState>((set, get) => ({
   showAlert: (templateId, message) => {
     const template = get().templates.find((t) => t.id === templateId)
     if (!template) return
+    // Following a collaboration host: the alert is a request to it.
+    if (liveIntercept()?.alert(template, message)) return
+    get().showAlertWith(template, message)
+  },
 
+  showAlertWith: (template, message) => {
+    const templateId = template.id
     const alert: ActiveAlert = {
       id: crypto.randomUUID(),
       templateId,
@@ -57,7 +71,15 @@ export const useAlertStore = create<AlertState>((set, get) => ({
 
     set((s) => ({ activeAlerts: [...s.activeAlerts, alert] }))
 
-    const payload = { alert, template }
+    // A themed template ships its resolved overlay theme with the alert, so the
+    // output window paints it without reading the themes store. A template from
+    // a collaborator whose theme this machine lacks resolves to nothing and
+    // falls back to the custom bar.
+    const theme = resolveAlertTheme(
+      template,
+      useThemesStore.getState().allThemes()
+    )
+    const payload = { alert, template, theme }
     broadcastOutputEvent(
       useBroadcastStore.getState().outputs,
       BROADCAST_EVENTS.alert,

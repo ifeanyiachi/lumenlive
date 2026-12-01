@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { ScheduleItem, ServiceSchedule } from "@/types/schedule"
 import type { ScheduleOp } from "@/types/schedule-ops"
 
-import { applyOp, insertAnchor, moveAnchor, spliceStart } from "./ops"
+import { applyOp, coalesce, insertAnchor, moveAnchor, spliceStart } from "./ops"
 
 function item(id: string, order = 0): ScheduleItem {
   return { id, type: "header", label: id, order }
@@ -285,5 +285,57 @@ describe("applyOp", () => {
     expect(applyOp(base(), JSON.parse(JSON.stringify(op)))).toEqual(
       applyOp(base(), op)
     )
+  })
+})
+
+describe("coalesce", () => {
+  const update = (itemId: string, patch: object): ScheduleOp => ({
+    type: "updateItem",
+    scheduleId: "a",
+    itemId,
+    patch,
+    at: 1,
+  })
+  const rename = (scheduleId: string, name: string): ScheduleOp => ({
+    type: "renameSchedule",
+    scheduleId,
+    name,
+    at: 1,
+  })
+
+  it("folds a gesture into one op equivalent to applying both", () => {
+    const start = [schedule("a", ["x", "y"])]
+    const pairs: [ScheduleOp, ScheduleOp][] = [
+      [update("x", { label: "1", notes: "n" }), update("x", { label: "2" })],
+      [rename("a", "Sun"), rename("a", "Sunday")],
+    ]
+    for (const [a, b] of pairs) {
+      const merged = coalesce(a, b)!
+      expect(applyOp(start, merged)).toEqual(applyOp(applyOp(start, a), b))
+    }
+  })
+
+  it("leaves unrelated ops apart", () => {
+    expect(coalesce(update("x", {}), update("y", {}))).toBeNull()
+    expect(coalesce(rename("a", "x"), rename("b", "y"))).toBeNull()
+    expect(coalesce(update("x", {}), rename("a", "y"))).toBeNull()
+    expect(
+      coalesce(
+        {
+          type: "moveItem",
+          scheduleId: "a",
+          itemId: "x",
+          beforeItemId: null,
+          at: 1,
+        },
+        {
+          type: "moveItem",
+          scheduleId: "a",
+          itemId: "x",
+          beforeItemId: null,
+          at: 2,
+        }
+      )
+    ).toBeNull()
   })
 })

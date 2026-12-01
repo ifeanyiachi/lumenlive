@@ -1,3 +1,4 @@
+import { countdownDisplayText } from "@/lib/countdown/display-text"
 import type {
   ActiveAlert,
   AlertTemplate,
@@ -18,6 +19,7 @@ import {
   buildCountdownSlide,
   pruneCountdownSlideCache,
 } from "./countdown-slide"
+import { buildAlertSlide, pruneAlertSlideCache } from "./alert-slide"
 import { surfaceFontScale } from "@/lib/canvas-constants"
 
 // Re-exported for back-compat: the countdown time math now lives in the shared
@@ -57,16 +59,44 @@ export function alertBarLayout(template: AlertTemplate): AlertBarLayout {
   }
 }
 
-/** Draw the active alert bars (fullscreen / lower-third / bar), newest last. */
+/**
+ * Draw the active alerts, newest last. A themed alert (its template resolved to
+ * an overlay theme) renders its presented slide through the slide renderer;
+ * every other alert is the custom bar (fullscreen / lower-third / banner).
+ *
+ * `imageCache` / `videoCache` supply a themed alert's images and videos, keyed
+ * by url. The caller loads them when the theme arrives (`preloadSlideAssets`,
+ * `ensureVideo`); anything not yet ready is simply skipped this frame.
+ */
 export function drawAlertOverlay(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  alerts: { alert: ActiveAlert; template: AlertTemplate }[]
+  alerts: { alert: ActiveAlert; template: AlertTemplate; theme?: Theme }[],
+  imageCache?: Map<string, HTMLImageElement>,
+  videoCache?: Map<string, HTMLVideoElement>
 ): void {
-  if (alerts.length === 0) return
+  // Free cached themed slides for alerts no longer on screen — including the
+  // last one, so dismissing it releases its slide too.
+  if (alerts.length === 0) {
+    pruneAlertSlideCache([])
+    return
+  }
+  pruneAlertSlideCache(alerts.filter((a) => a.theme).map((a) => a.alert.id))
 
-  for (const { alert, template } of alerts) {
+  for (const { alert, template, theme } of alerts) {
+    if (theme) {
+      renderSlide(
+        ctx,
+        buildAlertSlide(alert, template, theme),
+        w,
+        h,
+        imageCache,
+        videoCache
+      )
+      continue
+    }
+
     const { heightFrac, top, fullscreen } = alertBarLayout(template)
     const barH = fullscreen ? h : Math.round(h * heightFrac)
     const barY = fullscreen ? 0 : top ? 0 : h - barH
@@ -82,7 +112,11 @@ export function drawAlertOverlay(
   }
 }
 
-/** Draw the active countdown timers. `now` is the current epoch ms (injected). */
+/**
+ * Draw the active countdown timers. `now` is the current epoch ms (injected).
+ * `imageCache` / `videoCache` supply a themed timer's images and videos, as for
+ * {@link drawAlertOverlay}.
+ */
 export function drawCountdownOverlay(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -92,7 +126,9 @@ export function drawCountdownOverlay(
     timer: CountdownTimer
     theme?: Theme
   }[],
-  now: number
+  now: number,
+  imageCache?: Map<string, HTMLImageElement>,
+  videoCache?: Map<string, HTMLVideoElement>
 ): void {
   if (countdowns.length === 0) return
 
@@ -116,7 +152,7 @@ export function drawCountdownOverlay(
       const flashing = remaining <= 0 && timer.endAction === "flash"
       const prevAlpha = ctx.globalAlpha
       if (flashing) ctx.globalAlpha = prevAlpha * Math.abs(Math.sin(now / 300))
-      renderSlide(ctx, slide, w, h, undefined, undefined, { now })
+      renderSlide(ctx, slide, w, h, imageCache, videoCache, { now })
       ctx.globalAlpha = prevAlpha
       continue
     }
@@ -139,7 +175,8 @@ export function drawCountdownOverlay(
     ctx.font = `700 ${fontSize}px ${timer.fontFamily}, sans-serif`
     const timeMetrics = ctx.measureText(timeStr)
     const textH = fontSize
-    const labelH = timer.showLabel ? labelSize * 1.4 : 0
+    const displayText = countdownDisplayText(timer)
+    const labelH = displayText ? labelSize * 1.4 : 0
     const totalH = textH + labelH
     const padX = fontSize * 0.6
     const padY = fontSize * 0.3
@@ -189,13 +226,13 @@ export function drawCountdownOverlay(
     ctx.roundRect(bx, by, boxW, boxH, 12 * surfaceFontScale(w, h))
     ctx.fill()
 
-    if (timer.showLabel && timer.label) {
+    if (displayText) {
       ctx.font = `500 ${labelSize}px ${timer.fontFamily}, sans-serif`
       ctx.fillStyle = timer.textColor
       ctx.globalAlpha = (ctx.globalAlpha || 1) * 0.7
       ctx.textAlign = "center"
       ctx.textBaseline = "top"
-      ctx.fillText(timer.label, bx + boxW / 2, by + padY)
+      ctx.fillText(displayText, bx + boxW / 2, by + padY)
       ctx.globalAlpha = ctx.globalAlpha / 0.7
     }
 
@@ -276,14 +313,15 @@ function drawFullscreenCountdown(
   ctx.fillText(timeStr, cx, cy)
 
   // Label above the ring.
-  if (timer.showLabel && timer.label) {
+  const displayText = countdownDisplayText(timer)
+  if (displayText) {
     const labelFont = radius * 0.16
     ctx.font = `500 ${labelFont}px ${timer.fontFamily}, sans-serif`
     ctx.fillStyle = timer.textColor
     ctx.globalAlpha = (ctx.globalAlpha || 1) * 0.75
     ctx.textAlign = "center"
     ctx.textBaseline = "bottom"
-    ctx.fillText(timer.label, cx, cy - radius - ringWidth - labelFont * 0.6)
+    ctx.fillText(displayText, cx, cy - radius - ringWidth - labelFont * 0.6)
   }
 
   ctx.restore()

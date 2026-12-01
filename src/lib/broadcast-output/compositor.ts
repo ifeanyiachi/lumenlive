@@ -106,7 +106,7 @@ export interface CompositorState {
   mediaLayerImg: HTMLImageElement | null
   mediaLayerVideo: HTMLVideoElement | null
   props: BroadcastProp[]
-  alerts: { alert: ActiveAlert; template: AlertTemplate }[]
+  alerts: { alert: ActiveAlert; template: AlertTemplate; theme?: Theme }[]
   countdowns: {
     countdown: ActiveCountdown
     timer: CountdownTimer
@@ -310,9 +310,18 @@ function paintOverlays(
   const lf = s.layerFilter
   if (!lf || lf.showProps)
     drawPropsOverlay(ctx, sw, sh, s.props, s.imageCache, s.now)
-  if (!lf || lf.showAlerts) drawAlertOverlay(ctx, sw, sh, s.alerts)
+  if (!lf || lf.showAlerts)
+    drawAlertOverlay(ctx, sw, sh, s.alerts, s.imageCache, s.videoCache)
   if (!lf || lf.showCountdowns)
-    drawCountdownOverlay(ctx, sw, sh, s.countdowns, s.now)
+    drawCountdownOverlay(
+      ctx,
+      sw,
+      sh,
+      s.countdowns,
+      s.now,
+      s.imageCache,
+      s.videoCache
+    )
 }
 
 /**

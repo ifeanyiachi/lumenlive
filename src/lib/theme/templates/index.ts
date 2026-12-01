@@ -7,17 +7,14 @@ import type { Theme, ThemeType } from "@/types/theme"
 import { scriptureTemplate } from "./scripture"
 import { songTemplate } from "./song"
 import { countdownTemplate } from "./countdown"
-import { sermonTemplate } from "./sermon"
-import { overlayTemplate } from "./overlay"
-import { announcementTemplate } from "./announcement"
+import { overlayMessagePlaceholder, overlayTemplate } from "./overlay"
 
 export {
   scriptureTemplate,
   songTemplate,
   countdownTemplate,
-  sermonTemplate,
   overlayTemplate,
-  announcementTemplate,
+  overlayMessagePlaceholder,
 }
 
 /** Every theme type, in canonical New-menu order. */
@@ -25,9 +22,7 @@ export const THEME_TYPES: readonly ThemeType[] = [
   "scripture",
   "song",
   "countdown",
-  "sermon",
   "overlay",
-  "announcement",
 ]
 
 type TemplateFactory = (newId: () => string, now?: number) => Theme
@@ -36,9 +31,7 @@ const TEMPLATE_BY_TYPE: Record<ThemeType, TemplateFactory> = {
   scripture: scriptureTemplate,
   song: songTemplate,
   countdown: countdownTemplate,
-  sermon: sermonTemplate,
   overlay: overlayTemplate,
-  announcement: announcementTemplate,
 }
 
 /**
