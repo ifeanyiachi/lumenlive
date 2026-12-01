@@ -64,8 +64,14 @@ jobs:
         with:
           bun-version: latest
 
+      # Pinned: Rust 1.100 moved build scripts to target/<profile>/build/<pkg>/<hash>,
+      # and ort-sys 2.0.0-rc.12 finds the target dir by walking up from OUT_DIR,
+      # so it copies DLLs into a missing folder and panics. Unpin after moving to
+      # an ort release that handles the new layout.
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.98.1"
 
       # Both runners are Windows, so `powershell` (5.1, always present) is the
       # portable shell here — avoids assuming node/jq/pwsh7 on a bare self-hosted
@@ -144,13 +150,6 @@ jobs:
       # names in the workspace and fail before packaging if book 66 is missing.
       - name: Normalize and verify bundled Bible names
         run: bun run data/ensure-revelation-name.ts --fix
-
-      # ort-sys copies the ONNX Runtime DLLs into target/release, examples/ and
-      # deps/ and panics if any is missing. Cargo no longer creates examples/
-      # up front, so a fresh cloud target (no cache) fails without this.
-      - name: Prepare Rust target directories
-        shell: bash
-        run: mkdir -p src-tauri/target/release/examples src-tauri/target/release/deps
 
       # Build the frontend (beforeBuildCommand: bun run build) and bundle the
       # signed NSIS installer. createUpdaterArtifacts=true + the TAURI_SIGNING_*
