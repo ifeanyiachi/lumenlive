@@ -21,6 +21,7 @@ import {
 } from "@/services/broadcast-content-gateway"
 import { CONTENT_COLORS } from "@/lib/content-colors"
 import { OUTPUT_ID } from "@/components/broadcast-output/runtime"
+import { nextYouTubeStarted } from "@/lib/live-output/youtube-cover"
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -57,6 +58,14 @@ function loadYouTubeApi(): Promise<void> {
 export function OutputWebLayer() {
   const [content, setContent] = useState<WebContentPayload | null>(null)
   const [covered, setCovered] = useState(false)
+  // Hides YouTube's own big play / replay button until the video rolls (see
+  // lib/live-output/youtube-cover).
+  const [started, setStarted] = useState(false)
+  // Set only once the player fires onReady. The YT.Player object exists as soon
+  // as it's constructed, but its playVideo/seekTo methods are only attached when
+  // the iframe is ready — a command sent before then threw (swallowed below), so
+  // the Go Live start request was silently lost and the operator had to press
+  // play by hand. Commands that arrive before ready are queued instead.
   const playerRef = useRef<any>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const endHandledRef = useRef(false)
@@ -103,9 +112,16 @@ export function OutputWebLayer() {
   // Content channel: the control window tells us which video to host (or `null`
   // to tear down).
   useEffect(() => {
-    const unlisten = listenOutputEvent(BROADCAST_EVENTS.webContent, (event) =>
+    const unlisten = listenOutputEvent(BROADCAST_EVENTS.webContent, (event) => {
+      // Detach the outgoing player now, not in the mount effect's cleanup: a
+      // transport command that lands between this event and React committing
+      // the new content must queue for the new player, not drive the old one.
+      // Commands queued for the previous video are dropped for the same reason.
+      playerRef.current = null
+      pendingTransportRef.current = []
+      setStarted(false)
       setContent(event.payload)
-    )
+    })
     return () => {
       void unlisten.then((fn) => fn())
     }
@@ -181,7 +197,13 @@ export function OutputWebLayer() {
   useEffect(() => {
     const unlisten = listenOutputEvent(BROADCAST_EVENTS.mute, (event) => {
       const player = playerRef.current
-      if (!player) return
+      if (!player) {
+        pendingTransportRef.current.push({
+          action: "mute",
+          muted: event.payload.muted,
+        })
+        return
+      }
       try {
         if (event.payload.muted) player.mute()
         else player.unMute()
@@ -204,6 +226,7 @@ export function OutputWebLayer() {
     if (!host) return
 
     let cancelled = false
+    let instance: any = null
     endHandledRef.current = false
     // Hand the YouTube API a fresh element it fully owns; React never touches it.
     host.replaceChildren()
@@ -214,7 +237,7 @@ export function OutputWebLayer() {
 
     void loadYouTubeApi().then(() => {
       if (cancelled) return
-      playerRef.current = new (window as any).YT.Player(target, {
+      instance = new (window as any).YT.Player(target, {
         videoId: cfg.videoId,
         width: "100%",
         height: "100%",
@@ -234,8 +257,9 @@ export function OutputWebLayer() {
         },
         events: {
           onReady: () => {
-            const player = playerRef.current
-            if (!player) return
+            if (cancelled) return
+            const player = instance
+            playerRef.current = player
             if (cfg.muted) player.mute()
             if (cfg.start > 0) {
               // `start` playerVar covers VOD; seekTo also handles live DVR.
@@ -257,6 +281,9 @@ export function OutputWebLayer() {
                 player.playVideo()
               } else if (command.action === "pause") {
                 player.pauseVideo()
+              } else if (command.action === "jumpLive") {
+                player.seekTo(player.getDuration(), true)
+                player.playVideo()
               } else if (command.action === "mute") {
                 if (command.muted) player.mute()
                 else player.unMute()
@@ -264,7 +291,10 @@ export function OutputWebLayer() {
             }
             emitProgress()
           },
-          onStateChange: () => emitProgress(),
+          onStateChange: (event: { data: number }) => {
+            setStarted((prev) => nextYouTubeStarted(prev, event.data))
+            emitProgress()
+          },
         },
       })
     })
@@ -289,29 +319,43 @@ export function OutputWebLayer() {
     return () => {
       cancelled = true
       clearInterval(interval)
-      pendingTransportRef.current = []
-      if (playerRef.current?.destroy) {
+      if (instance?.destroy) {
         try {
-          playerRef.current.destroy()
+          instance.destroy()
         } catch {
           /* already gone */
         }
       }
-      playerRef.current = null
+      if (playerRef.current === instance) playerRef.current = null
     }
   }, [content, emitProgress])
 
   if (!content || !content.videoId) return null
+  const visibility = covered ? "hidden" : "visible"
   return (
-    <div
-      ref={hostRef}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: CONTENT_COLORS.black,
-        zIndex: 1,
-        visibility: covered ? "hidden" : "visible",
-      }}
-    />
+    <>
+      <div
+        ref={hostRef}
+        style={{
+          position: "fixed",
+          inset: 0,
+          background: CONTENT_COLORS.black,
+          zIndex: 1,
+          visibility,
+        }}
+      />
+      {/* A sibling, not a child: the host's children belong to the YouTube API. */}
+      {!started && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: CONTENT_COLORS.black,
+            zIndex: 1,
+            visibility,
+          }}
+        />
+      )}
+    </>
   )
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback, useState } from "react"
+import { nextYouTubeStarted } from "@/lib/live-output/youtube-cover"
 
 declare global {
   interface Window {
@@ -91,6 +92,12 @@ export interface YouTubePlayerState {
   videoTitle: string
   isReady: boolean
   isLoading: boolean
+  /**
+   * The video has played since it was loaded (and hasn't ended). Until then the
+   * embed shows YouTube's big play button, so surfaces cover it (see
+   * `lib/live-output/youtube-cover`).
+   */
+  hasStarted: boolean
 }
 
 export function useYouTubePlayer(containerId: string) {
@@ -105,6 +112,7 @@ export function useYouTubePlayer(containerId: string) {
     videoTitle: "",
     isReady: false,
     isLoading: false,
+    hasStarted: false,
   })
 
   const startPolling = useCallback(() => {
@@ -134,7 +142,7 @@ export function useYouTubePlayer(containerId: string) {
 
   const loadVideo = useCallback(
     async (videoId: string, autoplay = false) => {
-      setState((prev) => ({ ...prev, isLoading: true }))
+      setState((prev) => ({ ...prev, isLoading: true, hasStarted: false }))
       await loadYouTubeApi()
 
       if (playerRef.current) {
@@ -180,6 +188,7 @@ export function useYouTubePlayer(containerId: string) {
             setState((prev) => ({
               ...prev,
               isPlaying: playing,
+              hasStarted: nextYouTubeStarted(prev.hasStarted, e.data),
             }))
           },
           onError: () => {

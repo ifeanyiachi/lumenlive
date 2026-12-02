@@ -155,11 +155,15 @@ export function LiveWebMonitor({
       <div className="pointer-events-none size-full">
         <div id={containerId} className="size-full" />
       </div>
-      {!state.isReady && (
+      {/* Covers YouTube's big play button until the video rolls (and its
+          replay button once it ends) — see lib/live-output/youtube-cover. */}
+      {(!state.isReady || !state.hasStarted) && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-sunken">
-          <span className="text-[0.625rem] text-foreground/60">
-            {t("liveWeb.loadingPlayer")}
-          </span>
+          {!state.isReady && (
+            <span className="text-[0.625rem] text-foreground/60">
+              {t("liveWeb.loadingPlayer")}
+            </span>
+          )}
         </div>
       )}
       <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded bg-sunken/60 px-1.5 py-0.5">
