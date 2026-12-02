@@ -5,7 +5,7 @@ import {
   ensureSlideVideoFrames,
   getSlideVideoFrameCache,
 } from "@/lib/slide-video-frame-cache"
-import { getSlideImageCache } from "@/lib/slide-image-cache"
+import { ensureSlideImages, getSlideImageCache } from "@/lib/slide-image-cache"
 import {
   generateSlidesFromSong,
   resolveSongSlideOptions,
@@ -45,6 +45,10 @@ const SlideThumb = memo(function SlideThumb({ slide }: { slide: Slide }) {
       )
     // A song theme's video background/element shows its first frame.
     ensureSlideVideoFrames(slide, paint)
+    // A custom image background may not be decoded yet; repaint once it is.
+    if (slide.background.type === "image") {
+      ensureSlideImages(slide.background.imageUrl, paint)
+    }
 
     // Animated backgrounds need a persistent loop to actually move; static
     // slides draw once.

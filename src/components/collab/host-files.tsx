@@ -64,7 +64,7 @@ export function HostFilesButton() {
   )
 }
 
-function HostFilesDialog({
+export function HostFilesDialog({
   open,
   onOpenChange,
 }: {

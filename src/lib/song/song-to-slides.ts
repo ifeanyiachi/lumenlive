@@ -85,6 +85,7 @@ export function resolveSongSlideOptions(
       DEFAULT_SONG_SLIDE_OPTIONS.transparentBackground,
     animatedBackground:
       override?.animatedBackground ?? defaults.animatedBackground,
+    background: override?.background ?? defaults.background,
   }
 }
 
@@ -297,9 +298,12 @@ export function generateSlidesFromSong(
   // (see `onThemeLayout`). The new Theme is a single slide
   // (no separate blank variant), so blanks reuse the same background.
   const transparent: SlideBackground = { type: "transparent" }
+  // A custom background (song editor → Projection → Background) replaces the
+  // theme's outright; otherwise the theme's, with any legacy animated tweak.
   const background = options.transparentBackground
     ? transparent
-    : withAnimatedOverride(themeBackground, options.animatedBackground)
+    : (options.background ??
+      withAnimatedOverride(themeBackground, options.animatedBackground))
   const blankBackground = background
   const lyricStyle = songTheme ? lyricsElement(songTheme) : null
 

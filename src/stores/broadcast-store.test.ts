@@ -1003,6 +1003,51 @@ describe("broadcast store — embedded web output routing", () => {
     }
     expect(useBroadcastStore.getState().liveWeb).toBeNull()
   })
+
+  it("taking YouTube live over a playing video resyncs the canvas so the video stops", async () => {
+    const { useBroadcastStore } = await import("./broadcast-store")
+    const { useEntitlementsStore } = await import("./entitlements-store")
+    useEntitlementsStore.setState({
+      entitlement: {
+        tier: "pro",
+        features: ["media_video_audio", "youtube_integration"],
+        limits: {
+          maxDevices: -1,
+          maxTranslations: -1,
+          maxTranscriptionMinutes: -1,
+        },
+        trialEnd: null,
+      },
+    })
+    useBroadcastStore.setState({
+      isLive: true,
+      liveMedia: { filePath: "clip.mp4", mediaType: "video", name: "clip" },
+      previewWeb: {
+        url: "https://youtu.be/abc",
+        isYouTube: true,
+        videoId: "abc",
+        nonce: 1,
+      },
+      previewPending: true,
+    })
+
+    emitToMock.mockClear()
+    useBroadcastStore.getState().takeToLive()
+
+    expect(useBroadcastStore.getState().liveMedia).toBeNull()
+    // The idle slide-update is what pauses/unloads the output's <video>; without
+    // it the old clip kept playing underneath the YouTube layer.
+    expect(emitToMock).toHaveBeenCalledWith(
+      "broadcast",
+      "broadcast:slide-update",
+      expect.any(Object)
+    )
+    expect(emitToMock).toHaveBeenCalledWith(
+      "broadcast",
+      "broadcast:web-content",
+      expect.objectContaining({ videoId: "abc" })
+    )
+  })
 })
 
 // ── Split-sensitive coverage added in Wave 3 / S1 Phase 1 (audit gap-fill) ──

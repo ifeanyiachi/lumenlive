@@ -174,6 +174,34 @@ describe("presentation store — deck & slide flow", () => {
     }
   })
 
+  it("applyBackgroundToAllSlides copies the active background in one undo step", async () => {
+    const useStore = await freshStore()
+    const id = useStore.getState().createPresentation("Deck")
+    useStore.getState().startEditing(id)
+    useStore.getState().addSlide()
+    useStore.getState().addSlide()
+    const before = useStore
+      .getState()
+      .draftPresentation!.slides.map((s) => s.background)
+
+    useStore.getState().setActiveSlideIndex(1)
+    useStore.getState().updateDraftSlide({
+      background: { type: "solid", color: "#abcdef" },
+    })
+    useStore.getState().applyBackgroundToAllSlides()
+
+    for (const s of useStore.getState().draftPresentation!.slides) {
+      expect(s.background).toEqual({ type: "solid", color: "#abcdef" })
+    }
+
+    // One undo reverts every other slide; the active slide keeps its edit.
+    useStore.getState().undo()
+    const slides = useStore.getState().draftPresentation!.slides
+    expect(slides[0].background).toEqual(before[0])
+    expect(slides[2].background).toEqual(before[2])
+    expect(slides[1].background).toEqual({ type: "solid", color: "#abcdef" })
+  })
+
   it("updates a non-active slide without applying the patch to the active slide", async () => {
     const useStore = await freshStore()
     const id = useStore.getState().createPresentation("Deck")
@@ -200,8 +228,7 @@ describe("presentation store — deck & slide flow", () => {
     const useStore = await freshStore()
     const id = useStore.getState().createPresentation("Deck")
     useStore.getState().startEditing(id)
-    const element = useStore.getState().draftPresentation!.slides[0]
-      .elements[0]
+    const element = useStore.getState().draftPresentation!.slides[0].elements[0]
 
     useStore.getState().updateDraftElement(element.id, {
       textBuild: { type: "line-by-line", duration: 300, delay: 0 },
@@ -219,8 +246,8 @@ describe("presentation store — deck & slide flow", () => {
       animation: undefined,
     })
 
-    const savedElement = useStore.getState().draftPresentation!.slides[0]
-      .elements[0]
+    const savedElement =
+      useStore.getState().draftPresentation!.slides[0].elements[0]
     if (savedElement.type !== "text") throw new Error("expected text element")
     expect(savedElement.textBuild).toBeUndefined()
     expect(savedElement.animation).toBeUndefined()

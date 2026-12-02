@@ -42,6 +42,7 @@ import {
 import { notifyMediaBlocked, useCollabMediaStore } from "./collab-media-store"
 import { setMediaGate } from "./live-intercept"
 import { startConnection, type Connection } from "./collab/connection"
+import { turnOffAudienceOutputs } from "./collab/audience-outputs"
 import {
   keepRegistered,
   watchRegistry,
@@ -128,6 +129,12 @@ interface CollabSessionState {
   busy: boolean
   /** Last action failure, as a message for the UI. */
   error: string | null
+  /**
+   * Outputs that were on screen and got switched off to join a session
+   * (the host drives the audience screens), for a one-time notice.
+   */
+  outputsTurnedOff: string[]
+  clearOutputsTurnedOff: () => void
 
   startHosting: () => Promise<void>
   stopHosting: () => Promise<void>
@@ -168,15 +175,6 @@ export function canUseCollaboration(): boolean {
       ALLOW_PAID_WITHOUT_FEATURE
     )
   )
-}
-
-/** Main / NDI outputs that are on right now (stage outputs don't count). */
-function audienceOutputsOn(): boolean {
-  return useBroadcastStore
-    .getState()
-    .outputs.some(
-      (o) => o.enabled && (o.mode === "normal" || o.outputType === "ndi")
-    )
 }
 
 function message(err: unknown): string {
@@ -808,6 +806,7 @@ export const useCollabSessionStore = create<CollabSessionState>((set, get) => ({
   discovering: false,
   busy: false,
   error: null,
+  outputsTurnedOff: [],
 
   startHosting: async () => {
     if (get().host || get().busy) return
@@ -977,17 +976,16 @@ export const useCollabSessionStore = create<CollabSessionState>((set, get) => ({
       set({ error: "Joining needs a paid licence on this machine." })
       return
     }
-    if (audienceOutputsOn()) {
-      set({
-        error:
-          "Turn off this machine's main and NDI outputs before joining. The host drives the audience screens.",
-      })
-      return
-    }
     set({ busy: true, error: null })
     clientTeardown?.()
     clientTeardown = null
     try {
+      // The host drives the audience screens while joined: switch this
+      // machine's main/NDI outputs off rather than refusing to join. Done
+      // before the output gate goes up, and only reported when something
+      // was actually on screen.
+      const turnedOff = await turnOffAudienceOutputs()
+      if (turnedOff.length > 0) set({ outputsTurnedOff: turnedOff })
       const unlisten = await gateway.onClientEvent(handleClientEvent)
       const removeGate = setOutputGate(COLLABORATOR_OUTPUT_GATE)
       const stopEditing = clientEditing.startClientEditing({
@@ -1099,6 +1097,8 @@ export const useCollabSessionStore = create<CollabSessionState>((set, get) => ({
   },
 
   clearError: () => set({ error: null }),
+
+  clearOutputsTurnedOff: () => set({ outputsTurnedOff: [] }),
 
   cohostAction: async (action) => {
     if (!get().client?.admin) return

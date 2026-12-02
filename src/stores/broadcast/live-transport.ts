@@ -160,6 +160,11 @@ export const createLiveTransportSlice: StateCreator<
       liveWeb: stamped,
       broadcastSource: source ?? null,
     })
+    // Resync the canvas layer too: with no verse/slide/media live it emits the
+    // idle backdrop, which is what makes each output window pause and unload a
+    // previously live video/audio (it would otherwise keep playing, audibly,
+    // underneath the YouTube layer that sits above the canvas).
+    get().syncBroadcastOutput()
     get().syncWebOutput()
   }
 

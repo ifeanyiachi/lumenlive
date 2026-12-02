@@ -7,6 +7,7 @@ import {
   activeOverlayThemes,
   drawOperatorOverlays,
   overlaysNeedAnimation,
+  overlayThemesNeedAnimation,
 } from "@/lib/broadcast-output/operator-overlay-data"
 import { preloadSlideAssets } from "@/lib/broadcast-output/asset-cache"
 import {
@@ -65,7 +66,8 @@ export const OverlayCanvas = memo(function OverlayCanvas({
       { props, activeAlerts, alertTemplates, activeCountdowns, timers, themes },
       imageCacheRef.current,
       Date.now(),
-      videoCacheRef.current
+      videoCacheRef.current,
+      performance.now()
     )
   }, [props, activeAlerts, alertTemplates, activeCountdowns, timers, themes])
 
@@ -135,17 +137,19 @@ export const OverlayCanvas = memo(function OverlayCanvas({
     }
   }, [])
 
+  // Whether a live alert/countdown theme moves on its own (video, animated
+  // background, scrolling text, timer) and so needs per-frame redraws.
+  const themeMotion = useMemo(
+    () => overlayThemesNeedAnimation(overlayThemes),
+    [overlayThemes]
+  )
+
   // One draw on any change; a per-frame RAF only while something animates (a
-  // marquee scrolls, a countdown ticks/flashes) — static props/alerts need none.
+  // marquee scrolls, a countdown ticks/flashes, a theme moves) — static
+  // props/alerts need none.
   useEffect(() => {
     draw()
-    if (
-      !overlaysNeedAnimation(
-        props,
-        activeCountdowns.length,
-        overlayVideos.length > 0
-      )
-    )
+    if (!overlaysNeedAnimation(props, activeCountdowns.length, themeMotion))
       return
     const loop = () => {
       draw()
@@ -153,7 +157,7 @@ export const OverlayCanvas = memo(function OverlayCanvas({
     }
     rafRef.current = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(rafRef.current)
-  }, [draw, props, activeCountdowns.length, overlayVideos.length])
+  }, [draw, props, activeCountdowns.length, themeMotion])
 
   return (
     <div

@@ -42,6 +42,31 @@ export function shouldReconnect(reason: Disconnect): boolean {
   }
 }
 
+/**
+ * While first joining a discovered host, whether a failed attempt should
+ * move on to the host's next announced address. Any failure before the
+ * host has spoken counts: a host announces every adapter (Hyper-V/WSL
+ * switches too), and one of those can refuse the connection, stall the
+ * handshake, or be answered by a *different* machine (a certificate
+ * mismatch) without saying anything about the host's real address. The
+ * certificate is still pinned on every attempt, so this never trusts the
+ * wrong machine. Once the connection is up, a close (e.g. after a refusal),
+ * a timeout (the host went quiet, perhaps mid-approval) or a deliberate leave
+ * ends the attempt instead of asking again at another address.
+ */
+export function shouldTryNextAddress(reason: Disconnect): boolean {
+  switch (reason.kind) {
+    case "unreachable":
+    case "handshake":
+    case "certificate-mismatch":
+      return true
+    case "timed-out":
+    case "closed":
+    case "left":
+      return false
+  }
+}
+
 /** 1 s, 2 s, 4 s, 8 s, then every 10 s. */
 export function reconnectDelay(attempt: number): number {
   return Math.min(10_000, 1000 * 2 ** Math.max(0, attempt))

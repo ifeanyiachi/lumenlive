@@ -285,3 +285,71 @@ describe("slide-frame parity: operator preview vs output compositor", () => {
     expect(opts).toEqual({ frameTime: 1234, now: 0 })
   })
 })
+
+describe("runSlidePreviewEffect motion", () => {
+  it("keeps redrawing while text scrolls", () => {
+    const draw = vi.fn()
+    const scrolling = {
+      background: { type: "solid" },
+      elements: [{ type: "text", scrolling: { speed: 1 } }],
+    } as unknown as Slide
+    runSlidePreviewEffect(scrolling, draw, makeRefs())
+    flushOneFrame()
+    flushOneFrame()
+    expect(draw).toHaveBeenCalledTimes(3)
+    expect(rafQueue).toHaveLength(1)
+  })
+
+  it("live: loops only until the transition ends, then stops", async () => {
+    const { createLiveMotion, paintLiveTransition } =
+      await import("./live-motion")
+    const noopCtx = new Proxy(
+      {},
+      { get: () => () => {}, set: () => true }
+    ) as unknown as CanvasRenderingContext2D
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      noopCtx as never
+    )
+    let clock = 1000
+    vi.spyOn(performance, "now").mockImplementation(() => clock)
+
+    const motion = createLiveMotion()
+    const draw = vi.fn(() =>
+      paintLiveTransition(noopCtx, 1920, 1080, motion, clock)
+    )
+    const next = {
+      ...staticSlide(),
+      transition: { type: "fade", duration: 300 },
+    } as unknown as Slide
+    runSlidePreviewEffect(next, draw, makeRefs(), {
+      motion,
+      canvas: document.createElement("canvas"),
+      previous: staticSlide(),
+      width: 1920,
+      height: 1080,
+      caches: {},
+    })
+    expect(rafQueue).toHaveLength(1) // a static slide still animates its transition
+
+    clock = 1150
+    flushOneFrame()
+    expect(rafQueue).toHaveLength(1)
+
+    clock = 1400 // past the 300ms transition
+    flushOneFrame()
+    expect(motion.transition).toBeNull()
+    expect(rafQueue).toHaveLength(0)
+    vi.restoreAllMocks()
+  })
+
+  it("non-live previews never start transitions", () => {
+    const draw = vi.fn()
+    const next = {
+      ...staticSlide(),
+      transition: { type: "fade", duration: 300 },
+    } as unknown as Slide
+    runSlidePreviewEffect(next, draw, makeRefs())
+    expect(draw).toHaveBeenCalledTimes(1)
+    expect(rafQueue).toHaveLength(0)
+  })
+})

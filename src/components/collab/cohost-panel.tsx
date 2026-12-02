@@ -14,7 +14,8 @@ import type { AdminDevice } from "@/types/collab-session"
 import type { CollabRole } from "@/types/collab"
 
 /**
- * Co-host controls on a collaborator's machine: answer join requests and
+ * Co-host controls on a collaborator's machine (the join screen's Co-host
+ * controls tab): answer join requests and
  * manage devices for the host. Every button only *asks* the host, which
  * re-checks the request; the list refreshes from the host's next update.
  */
@@ -26,13 +27,13 @@ function DeviceLine({ device }: { device: AdminDevice }) {
   const locked = !device.manageable
 
   return (
-    <div className="flex flex-col gap-1.5 px-3 py-2">
+    <div className="flex flex-col gap-1.5 px-3.5 py-2.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-col">
-          <span className="truncate text-xs text-foreground">
+          <span className="truncate text-[0.8125rem] text-foreground">
             {device.name || t("collaboration.devices.unnamed")}
           </span>
-          <span className="truncate text-[0.625rem] text-muted-foreground">
+          <span className="truncate text-xs text-muted-foreground">
             {[
               device.userName,
               device.connected
@@ -48,7 +49,7 @@ function DeviceLine({ device }: { device: AdminDevice }) {
           </span>
         </div>
         {locked ? (
-          <span className="shrink-0 text-[0.625rem] text-muted-foreground">
+          <span className="shrink-0 text-xs text-muted-foreground">
             {t(`collaboration.roles.${device.role}`)}
           </span>
         ) : (
@@ -124,24 +125,21 @@ export function CohostPanel() {
   if (!admin) return null
 
   return (
-    <div className="flex flex-col gap-2">
-      <span className="text-[0.625rem] font-medium tracking-wider text-muted-foreground uppercase">
-        {t("collaboration.cohost.title")}
-      </span>
-      <p className="text-[0.625rem] leading-relaxed text-muted-foreground">
+    <div className="flex flex-col gap-3">
+      <p className="text-xs leading-relaxed text-muted-foreground">
         {admin.serviceName
           ? t("collaboration.cohost.description", { name: admin.serviceName })
           : t("collaboration.cohost.descriptionNoService")}
       </p>
 
       {admin.approvals.length > 0 && (
-        <div className="flex flex-col divide-y rounded-md border border-primary/40">
+        <div className="flex flex-col divide-y rounded-xl border border-warning/40 bg-warning/10">
           {admin.approvals.map((req) => (
             <div
               key={req.connId}
               className="flex items-center justify-between gap-3 px-3 py-2"
             >
-              <span className="min-w-0 truncate text-xs text-foreground">
+              <span className="min-w-0 truncate text-[0.8125rem] text-foreground">
                 {t("collaboration.hosting.wantsToJoin", {
                   name: req.userName
                     ? `${req.deviceName} (${req.userName})`
@@ -179,7 +177,7 @@ export function CohostPanel() {
       )}
 
       {admin.devices.length > 0 && (
-        <div className="flex flex-col divide-y rounded-md border">
+        <div className="flex flex-col divide-y rounded-xl border bg-card">
           {admin.devices.map((d) => (
             <DeviceLine key={d.deviceId} device={d} />
           ))}

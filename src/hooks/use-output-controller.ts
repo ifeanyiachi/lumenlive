@@ -323,6 +323,32 @@ export function useOutputController({
       .updateOutput(outputId, { enabled: isOpen || ndiActive })
   }, [outputId, isOpen, ndiActive])
 
+  // The other direction: something outside this card switched the output off
+  // (joining a collaboration session turns audience outputs off). When the
+  // store's flag drops, re-read the real window and follow it, so the card's
+  // switches don't keep showing "on". The card's own off/on paths already
+  // match (they change the local state first), so this is a no-op for them;
+  // a window that's still open — e.g. mid-open — is left alone.
+  const storeEnabled = useBroadcastStore(
+    (s) => s.outputs.find((o) => o.id === outputId)?.enabled ?? false
+  )
+  useEffect(() => {
+    if (storeEnabled) return
+    let cancelled = false
+    void (async () => {
+      const openNow = await isBroadcastWindowOpen(outputId)
+      if (cancelled || openNow) return
+      // No window means no NDI either: NDI reads from the output window.
+      setIsOpen(false)
+      setEnabled(false)
+      setNdiActive(false)
+      setAwaitingDisplay(false)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [storeEnabled, outputId])
+
   // Reflect a mid-session display unplug/replug (projector/HDMI) while this card
   // is on screen. The backend keeps the output enabled and merely hides its window
   // (see display_watch.rs), so the output stays live and resumes on replug — we

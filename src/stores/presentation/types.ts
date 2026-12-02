@@ -50,6 +50,8 @@ export interface PresentationState {
   updateDraftSlide: (updates: Partial<Slide>) => void
   /** Update a specific slide without changing the editor's active-slide cursor. */
   updateDraftSlideAt: (index: number, updates: Partial<Slide>) => void
+  /** Copy the active slide's background onto every other slide (one undo step). */
+  applyBackgroundToAllSlides: () => void
   updateDraftElement: (
     elementId: string,
     updates: Partial<SlideElement>

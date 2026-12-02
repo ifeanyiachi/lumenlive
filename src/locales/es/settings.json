@@ -532,6 +532,11 @@
           "title": "Permitir cambios libremente",
           "description": "Los cambios se aplican al instante, como antes del servicio."
         }
+      },
+      "liveShort": {
+        "locked": "Bloquear",
+        "hostApproves": "Yo apruebo",
+        "free": "Libre"
       }
     },
     "goLive": {
@@ -564,6 +569,13 @@
       "urgent": {
         "title": "Envío urgente",
         "description": "Los dispositivos que marques como urgentes pueden poner en pantalla contenido que \"Requiere aprobación\" sin esperar. Recibes un aviso y puedes deshacerlo. El contenido \"No permitido\" sigue bloqueado."
+      },
+      "operatorsLabel": "Qué pueden mostrar en pantalla los operadores",
+      "requestsLabel": "Solicitudes y límites",
+      "short": {
+        "allowed": "Permitido",
+        "approval": "Aprobar",
+        "blocked": "No"
       }
     },
     "devices": {
@@ -583,7 +595,8 @@
       "block": "Bloquear",
       "unblock": "Desbloquear",
       "forget": "Olvidar",
-      "connected": "Conectado ahora"
+      "connected": "Conectado ahora",
+      "more": "Más acciones para {{name}}"
     },
     "roles": {
       "viewer": "Lector",
@@ -614,7 +627,17 @@
         "awaiting": "Comprobando…",
         "pending": "Esperando aprobación",
         "accepted": "Conectado"
-      }
+      },
+      "statusOn": "Eres anfitrión",
+      "statusOff": "No eres anfitrión",
+      "start": "Empezar como anfitrión",
+      "stop": "Dejar de ser anfitrión",
+      "codesLater": "Empieza como anfitrión para obtener los códigos que necesitan los voluntarios.",
+      "visible": "Visible en la red",
+      "hidden": "Oculta: solo con código de conexión",
+      "approvalOn": "Los dispositivos nuevos necesitan aprobación",
+      "fingerprintChip": "Huella {{fingerprint}}",
+      "hideOtherAddresses": "Ocultar otras direcciones"
     },
     "join": {
       "title": "Unirse a una sesión",
@@ -633,7 +656,12 @@
         "connecting": "Conectando…",
         "pending": "Esperando a que el anfitrión apruebe este dispositivo…",
         "reconnecting": "Se perdió la conexión con el anfitrión. Reconectando…"
-      }
+      },
+      "useCode": "Usar un código de conexión",
+      "useList": "Elegir de la lista",
+      "joinNamed": "Unirse a {{name}}",
+      "outputsNote": "El anfitrión controla las salidas principal y NDI.",
+      "outputsTurnedOff": "Se apagó {{names}} en este equipo. El anfitrión controla las pantallas del público mientras estés en la sesión."
     },
     "network": {
       "title": "Comprobar esta red",
@@ -826,7 +854,56 @@
       "count_other": "{{count}} archivos multimedia",
       "change": "Elegir carpeta…",
       "useLibrary": "Usar la biblioteca multimedia",
-      "open": "Abrir carpeta"
+      "open": "Abrir carpeta",
+      "browse": "Ver archivos compartidos"
+    },
+    "start": {
+      "title": "¿Cómo participará este equipo?",
+      "hint": "¿No estás seguro? El equipo que controla las pantallas principales es el anfitrión. Los demás se unen.",
+      "back": "Anfitrión o unirse",
+      "lockedHosting": "Deja de ser anfitrión para unirte a una sesión",
+      "lockedJoined": "Sal de la sesión para ser anfitrión",
+      "host": {
+        "title": "Ser anfitrión de este servicio",
+        "description": "Este equipo controla las pantallas y el orden del servicio. Los voluntarios se unen desde sus propios equipos.",
+        "point1": "Comparte un código de seis dígitos con tu equipo",
+        "point2": "Aprueba cada dispositivo nuevo",
+        "point3": "Decide qué puede hacer cada persona",
+        "cta": "Configurar anfitrión"
+      },
+      "join": {
+        "title": "Unirse a una sesión",
+        "description": "Ayuda a dirigir el servicio de otro equipo desde aquí. El anfitrión mantiene el control de las salidas principal y NDI.",
+        "point1": "Elige una sesión en esta red",
+        "point2": "Escribe el código de acceso del anfitrión",
+        "point3": "Ayuda según lo que permita tu rol",
+        "cta": "Buscar una sesión",
+        "found_one": "{{count}} sesión encontrada en esta red",
+        "found_other": "{{count}} sesiones encontradas en esta red",
+        "searching": "Buscando sesiones en esta red…"
+      }
+    },
+    "tabs": {
+      "people": "Personas",
+      "permissions": "Permisos",
+      "access": "Acceso y red",
+      "activity": "Actividad",
+      "requests": "Solicitudes de acceso pendientes"
+    },
+    "joined": {
+      "tabs": {
+        "role": "Tu rol",
+        "files": "Archivos compartidos",
+        "cohost": "Controles de coanfitrión"
+      },
+      "role": {
+        "title": "Te has unido como {{role}}",
+        "note": "El anfitrión define las reglas de cada rol. Pídele más acceso si lo necesitas.",
+        "viewer": "Sigues el orden del servicio y lo que hay en pantalla. No puedes cambiar nada.",
+        "editor": "Puedes añadir, cambiar y reordenar elementos cuando el anfitrión lo permita.",
+        "operator": "Puedes editar el orden del servicio y mostrar contenido en pantalla. El anfitrión decide qué necesita aprobación.",
+        "cohost": "Puedes mostrar cualquier cosa en pantalla y aprobar y gestionar otros dispositivos."
+      }
     }
   }
 }

@@ -420,6 +420,107 @@ describe("overlay painters", () => {
     expect(r.texts.some((t) => t.includes("STARTING SOON"))).toBe(true)
   })
 
+  it("themed alert/countdown animated backgrounds advance with frameTime", () => {
+    // Records every call with its args, and hands out gradient stubs so the
+    // animated-background pass can paint through this fake context.
+    const argCtx = () => {
+      const ops: string[] = []
+      const gradient = { addColorStop() {} }
+      const handler: ProxyHandler<Record<string, unknown>> = {
+        get(_t, prop: string) {
+          if (
+            prop === "createLinearGradient" ||
+            prop === "createRadialGradient"
+          )
+            return (...args: unknown[]) => {
+              ops.push(`${prop}${JSON.stringify(args)}`)
+              return gradient
+            }
+          if (prop === "measureText")
+            return (t: string) => ({ width: t.length * 10 })
+          if (prop === "canvas") return { width: 1920, height: 1080 }
+          return (...args: unknown[]) => {
+            ops.push(`${prop}${JSON.stringify(args)}`)
+          }
+        },
+        set() {
+          return true
+        },
+      }
+      return {
+        ctx: new Proxy({}, handler) as unknown as CanvasRenderingContext2D,
+        ops,
+      }
+    }
+    const animated: Theme = {
+      ...OVERLAY_BUILTIN,
+      background: {
+        type: "animated",
+        animated: {
+          preset: "aurora",
+          palette: ["#7c3aed", "#2563eb", "#0ea5e9"],
+          speed: 1,
+          intensity: 0.7,
+        },
+      },
+      elements: [],
+    }
+    const alert = {
+      id: "a",
+      templateId: "tpl",
+      message: "hi",
+    } as unknown as ActiveAlert
+    const template = { id: "tpl", style: "bar" } as unknown as AlertTemplate
+    const countdown = {
+      id: "c",
+      timerId: "t",
+      mode: "duration",
+      startedAt: 0,
+      durationSeconds: 60,
+      state: "running",
+    } as unknown as ActiveCountdown
+    const timer = {
+      id: "t",
+      format: "mm:ss",
+      endAction: "none",
+    } as unknown as CountdownTimer
+
+    const alertOps = (frameTime?: number) => {
+      const r = argCtx()
+      drawAlertOverlay(
+        r.ctx,
+        1920,
+        1080,
+        [{ alert, template, theme: animated }],
+        undefined,
+        undefined,
+        frameTime
+      )
+      return r.ops.join("|")
+    }
+    const countdownOps = (frameTime?: number) => {
+      const r = argCtx()
+      drawCountdownOverlay(
+        r.ctx,
+        1920,
+        1080,
+        [{ countdown, timer, theme: { ...animated, type: "countdown" } }],
+        1000,
+        undefined,
+        undefined,
+        frameTime
+      )
+      return r.ops.join("|")
+    }
+
+    // Omitting the clock is the old frozen-at-t=0 frame, byte for byte.
+    expect(alertOps(undefined)).toBe(alertOps(0))
+    expect(countdownOps(undefined)).toBe(countdownOps(0))
+    // With a clock the background moves between frames.
+    expect(alertOps(4000)).not.toBe(alertOps(0))
+    expect(countdownOps(4000)).not.toBe(countdownOps(0))
+  })
+
   it("drawPropsOverlay paints text props and no-ops on empty", () => {
     const empty = recordingCtx()
     drawPropsOverlay(empty.ctx, 1920, 1080, [], new Map())

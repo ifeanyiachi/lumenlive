@@ -46,6 +46,7 @@ export {
   slideHasScrollingText,
   slideHasAnimatedBackground,
   slideHasTimer,
+  hasContinuousMotion,
   sameAnimatedBackground,
 } from "./predicates"
 export {

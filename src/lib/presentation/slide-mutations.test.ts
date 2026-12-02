@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   appendElementToSlide,
+  applyBackgroundToAllSlides,
   appendSlide,
   duplicateSlideAt,
   moveElementDown,
@@ -164,5 +165,66 @@ describe("presentation/slide transforms", () => {
     expect(
       duplicateSlideAt(presentationWithElements(["a"]), 9, () => "x", NOW)
     ).toBeNull()
+  })
+})
+
+describe("applyBackgroundToAllSlides", () => {
+  function deckOf(n: number): Presentation {
+    const p = createDefaultPresentation("Test")
+    p.slides = Array.from({ length: n }, () => createDefaultSlide())
+    return p
+  }
+
+  it("copies the source background onto every other slide", () => {
+    const p = deckOf(3)
+    p.slides[1].background = {
+      type: "gradient",
+      gradient: {
+        type: "linear",
+        angle: 90,
+        stops: [
+          { offset: 0, color: "#ff0000" },
+          { offset: 1, color: "#0000ff" },
+        ],
+      },
+    }
+    const next = applyBackgroundToAllSlides(p, 1, NOW)!
+    expect(next.updatedAt).toBe(NOW)
+    for (const s of next.slides) {
+      expect(s.background).toEqual(p.slides[1].background)
+    }
+  })
+
+  it("deep-clones so slides share no nested background objects", () => {
+    const p = deckOf(2)
+    p.slides[0].background = {
+      type: "gradient",
+      gradient: {
+        type: "linear",
+        angle: 0,
+        stops: [{ offset: 0, color: "#000" }],
+      },
+    }
+    const next = applyBackgroundToAllSlides(p, 0, NOW)!
+    expect(next.slides[1].background).not.toBe(next.slides[0].background)
+    expect(next.slides[1].background.gradient!.stops).not.toBe(
+      next.slides[0].background.gradient!.stops
+    )
+  })
+
+  it("leaves the source slide and other slide fields untouched", () => {
+    const p = deckOf(2)
+    p.slides[0].background = { type: "solid", color: "#123456" }
+    const next = applyBackgroundToAllSlides(p, 0, NOW)!
+    expect(next.slides[0]).toBe(p.slides[0])
+    expect(next.slides[1].id).toBe(p.slides[1].id)
+    expect(next.slides[1].elements).toBe(p.slides[1].elements)
+    expect(next.slides[1].updatedAt).toBe(NOW)
+  })
+
+  it("returns null for out-of-range source or a single-slide deck", () => {
+    expect(applyBackgroundToAllSlides(deckOf(2), 5, NOW)).toBeNull()
+    expect(applyBackgroundToAllSlides(deckOf(2), -1, NOW)).toBeNull()
+    expect(applyBackgroundToAllSlides(deckOf(1), 0, NOW)).toBeNull()
   })
 })

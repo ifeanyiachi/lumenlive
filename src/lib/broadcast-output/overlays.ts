@@ -67,6 +67,9 @@ export function alertBarLayout(template: AlertTemplate): AlertBarLayout {
  * `imageCache` / `videoCache` supply a themed alert's images and videos, keyed
  * by url. The caller loads them when the theme arrives (`preloadSlideAssets`,
  * `ensureVideo`); anything not yet ready is simply skipped this frame.
+ * `frameTime` is the monotonic frame clock (`performance.now()`) a themed
+ * alert's animated background advances on; without it the background renders
+ * frozen at t=0.
  */
 export function drawAlertOverlay(
   ctx: CanvasRenderingContext2D,
@@ -74,7 +77,8 @@ export function drawAlertOverlay(
   h: number,
   alerts: { alert: ActiveAlert; template: AlertTemplate; theme?: Theme }[],
   imageCache?: Map<string, HTMLImageElement>,
-  videoCache?: Map<string, HTMLVideoElement>
+  videoCache?: Map<string, HTMLVideoElement>,
+  frameTime?: number
 ): void {
   // Free cached themed slides for alerts no longer on screen — including the
   // last one, so dismissing it releases its slide too.
@@ -92,7 +96,8 @@ export function drawAlertOverlay(
         w,
         h,
         imageCache,
-        videoCache
+        videoCache,
+        { frameTime }
       )
       continue
     }
@@ -114,7 +119,7 @@ export function drawAlertOverlay(
 
 /**
  * Draw the active countdown timers. `now` is the current epoch ms (injected).
- * `imageCache` / `videoCache` supply a themed timer's images and videos, as for
+ * `imageCache` / `videoCache` / `frameTime` serve a themed timer as for
  * {@link drawAlertOverlay}.
  */
 export function drawCountdownOverlay(
@@ -128,7 +133,8 @@ export function drawCountdownOverlay(
   }[],
   now: number,
   imageCache?: Map<string, HTMLImageElement>,
-  videoCache?: Map<string, HTMLVideoElement>
+  videoCache?: Map<string, HTMLVideoElement>,
+  frameTime?: number
 ): void {
   if (countdowns.length === 0) return
 
@@ -152,7 +158,10 @@ export function drawCountdownOverlay(
       const flashing = remaining <= 0 && timer.endAction === "flash"
       const prevAlpha = ctx.globalAlpha
       if (flashing) ctx.globalAlpha = prevAlpha * Math.abs(Math.sin(now / 300))
-      renderSlide(ctx, slide, w, h, imageCache, videoCache, { now })
+      renderSlide(ctx, slide, w, h, imageCache, videoCache, {
+        now,
+        frameTime,
+      })
       ctx.globalAlpha = prevAlpha
       continue
     }

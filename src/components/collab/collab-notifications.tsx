@@ -413,6 +413,23 @@ function SessionEndToast() {
   return null
 }
 
+/** Collaborator: which outputs were switched off so the host can drive them. */
+function OutputsTurnedOffToast() {
+  const { t } = useTranslation("settings")
+  const names = useCollabSessionStore((s) => s.outputsTurnedOff)
+
+  useEffect(() => {
+    if (names.length === 0) return
+    toast.info(
+      t("collaboration.join.outputsTurnedOff", { names: names.join(", ") }),
+      { id: "collab-outputs-off", duration: 8000 }
+    )
+    useCollabSessionStore.getState().clearOutputsTurnedOff()
+  }, [names, t])
+
+  return null
+}
+
 function FollowingPill() {
   const { t } = useTranslation("settings")
   const status = useCollabSessionStore((s) => s.client?.status ?? null)
@@ -454,6 +471,7 @@ export function CollabNotifications() {
       <UploadRequestToasts />
       <UploadNoticeToasts />
       <SessionEndToast />
+      <OutputsTurnedOffToast />
       <FollowingPill />
       <HostingPill />
     </>

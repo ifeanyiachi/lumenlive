@@ -51,6 +51,13 @@ export function useBroadcastEvents(rt: OutputRuntime, media: MediaPlayback) {
     // identity doesn't need a new loop.
     const renderLoop = createRenderLoop({
       onFrame: (shouldPush) => {
+        // A slide transition runs its own RAF that draws the live frame and then
+        // paints the outgoing snapshot over it (and pushes NDI). Drawing here too
+        // would repaint the plain frame on top whenever this callback ran later
+        // in the same frame — wiping the cross-fade (an invisible or flickering
+        // transition on slides with animated backgrounds, video or overlays).
+        // The transition's frames already include everything this loop animates.
+        if (rt.transitionRef.current) return
         rt.drawRef.current()
         if (shouldPush) void rt.pushNdiFrameRef.current()
       },

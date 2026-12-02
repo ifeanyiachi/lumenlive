@@ -10,6 +10,7 @@ import {
   reconnectDelay,
   rememberHost,
   shouldReconnect,
+  shouldTryNextAddress,
 } from "./reconnect"
 
 const FP = "ab".repeat(32)
@@ -41,6 +42,22 @@ describe("shouldReconnect", () => {
     expect(shouldReconnect({ kind: "handshake", message: "x" })).toBe(true)
     expect(shouldReconnect({ kind: "left" })).toBe(false)
     expect(shouldReconnect({ kind: "certificate-mismatch" })).toBe(false)
+  })
+})
+
+describe("shouldTryNextAddress", () => {
+  it("moves on after any failure before the host has spoken", () => {
+    expect(shouldTryNextAddress({ kind: "unreachable", message: "x" })).toBe(
+      true
+    )
+    expect(shouldTryNextAddress({ kind: "handshake", message: "x" })).toBe(true)
+    expect(shouldTryNextAddress({ kind: "certificate-mismatch" })).toBe(true)
+  })
+
+  it("stops once the connection was up, or after a deliberate leave", () => {
+    expect(shouldTryNextAddress({ kind: "timed-out" })).toBe(false)
+    expect(shouldTryNextAddress({ kind: "left" })).toBe(false)
+    expect(shouldTryNextAddress({ kind: "closed" })).toBe(false)
   })
 })
 

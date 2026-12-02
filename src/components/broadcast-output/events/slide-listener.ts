@@ -11,9 +11,11 @@ import {
   slideHasAnimatedBackground,
   slideHasTimer,
   sameAnimatedBackground,
-  getTextLineCount,
-  getTextWordCount,
 } from "@/lib/slide-renderer"
+import {
+  buildAnimatedSlideInfo,
+  slideHasEntryAnimation,
+} from "@/lib/slide-renderer/live-motion"
 import {
   preloadImage,
   slideBackgroundReady,
@@ -30,7 +32,6 @@ import {
 import { ensureVideo, slideVideoSources } from "@/lib/slide-renderer/videos"
 import { refreshVideoPlayback } from "../video-playback"
 import type { RenderLoop } from "@/lib/broadcast-output/render-loop"
-import type { SlideTextElement } from "@/types/slide"
 import type { OutputRuntime } from "../runtime"
 import { disposeSubscriptions, type EventDisposer } from "./registrar"
 
@@ -91,13 +92,7 @@ export function registerSlideListener(
     // background asset.
     const setupElementAnimationLoop = () => {
       renderLoop.deactivate("slideAnim")
-      const hasAnimatedElements = slide.elements.some(
-        (el) =>
-          (el.animation?.entry && el.animation.entry.type !== "none") ||
-          (el.type === "text" &&
-            (el as SlideTextElement).textBuild &&
-            (el as SlideTextElement).textBuild!.type !== "none")
-      )
+      const hasAnimatedElements = slideHasEntryAnimation(slide)
       const hasScrolling = slideHasScrollingText(slide)
       const hasAnimatedBg = slideHasAnimatedBackground(slide)
       const hasTimer = slideHasTimer(slide)
@@ -114,29 +109,12 @@ export function registerSlideListener(
         measuringCanvas.height = measureSurface.height
         const mCtx = measuringCanvas.getContext("2d")!
 
-        const animInfo = {
-          elements: slide.elements.map((el) => ({
-            id: el.id,
-            animation: el.animation,
-            textBuild:
-              el.type === "text"
-                ? (el as SlideTextElement).textBuild
-                : undefined,
-            textLineCount:
-              el.type === "text"
-                ? getTextLineCount(
-                    mCtx,
-                    el as SlideTextElement,
-                    measureSurface.width,
-                    measureSurface.height
-                  )
-                : undefined,
-            textWordCount:
-              el.type === "text"
-                ? getTextWordCount(el as SlideTextElement)
-                : undefined,
-          })),
-        }
+        const animInfo = buildAnimatedSlideInfo(
+          slide,
+          mCtx,
+          measureSurface.width,
+          measureSurface.height
+        )
 
         // Advance the tracker each frame (beforeFrame), draw+push (default),
         // then keep going until the entry animation completes — unless the

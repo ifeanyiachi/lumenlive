@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
 import { safeFileSrc } from "@/lib/media/safe-file-src"
 import { Slider } from "@/components/ui/slider"
 import { Button } from "@/components/ui/button"
@@ -21,13 +22,14 @@ import {
 } from "@/components/shared/gradient-controls"
 import type { GradientValue } from "@/components/shared/gradient-controls"
 import { DEFAULT_ANIMATED_BACKGROUND } from "@/lib/slide-renderer/animated-background"
+import { switchBackgroundType } from "@/lib/presentation/background-type"
 import type {
   SlideBackground,
   AnimatedBackground,
   AnimatedBackgroundPreset,
 } from "@/types/slide"
 import type { MediaAsset } from "@/types/media"
-import { ImageIcon, FilmIcon, XIcon, PlusIcon } from "lucide-react"
+import { ImageIcon, FilmIcon, XIcon, PlusIcon, CopyIcon } from "lucide-react"
 import { BackgroundMediaLibrary } from "@/components/slides/background-media-library"
 import { CONTENT_COLORS } from "@/lib/content-colors"
 
@@ -58,49 +60,8 @@ export function SlideBackgroundProperties() {
     usePresentationStore.getState().updateDraftSlide({ background })
   }
 
-  const setType = (type: SlideBackground["type"]) => {
-    switch (type) {
-      case "solid":
-        update({ type: "solid", color: bg.color ?? CONTENT_COLORS.slideNight })
-        break
-      case "gradient":
-        update({
-          type: "gradient",
-          gradient: bg.gradient ?? {
-            type: "linear",
-            angle: 180,
-            stops: [
-              { offset: 0, color: CONTENT_COLORS.gradientFrom },
-              { offset: 1, color: CONTENT_COLORS.gradientTo },
-            ],
-          },
-        })
-        break
-      case "image":
-        update({
-          type: "image",
-          imageUrl: bg.imageUrl ?? "",
-          brightness: bg.brightness ?? 1,
-        })
-        break
-      case "video":
-        update({
-          type: "video",
-          videoUrl: bg.videoUrl ?? "",
-          brightness: bg.brightness ?? 1,
-        })
-        break
-      case "animated":
-        update({
-          type: "animated",
-          animated: bg.animated ?? DEFAULT_ANIMATED_BACKGROUND,
-        })
-        break
-      case "transparent":
-        update({ type: "transparent" })
-        break
-    }
-  }
+  const setType = (type: SlideBackground["type"]) =>
+    update(switchBackgroundType(bg, type))
 
   return (
     <div className="flex flex-col gap-3 p-3">
@@ -120,14 +81,7 @@ export function SlideBackgroundProperties() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="solid">{t("background.solidColor")}</SelectItem>
-            <SelectItem value="gradient">{t("background.gradient")}</SelectItem>
-            <SelectItem value="image">{t("rightPanel.image")}</SelectItem>
-            <SelectItem value="video">{t("rightPanel.video")}</SelectItem>
-            <SelectItem value="animated">{t("background.animated")}</SelectItem>
-            <SelectItem value="transparent">
-              {t("background.transparent")}
-            </SelectItem>
+            <BackgroundTypeItems />
           </SelectContent>
         </Select>
       </div>
@@ -141,17 +95,89 @@ export function SlideBackgroundProperties() {
         }
       />
 
-      {bg.type === "solid" && <SolidControls bg={bg} onUpdate={update} />}
-      {bg.type === "gradient" && <GradientControls bg={bg} onUpdate={update} />}
-      {bg.type === "image" && <ImageControls bg={bg} onUpdate={update} />}
-      {bg.type === "video" && <VideoControls bg={bg} onUpdate={update} />}
-      {bg.type === "animated" && <AnimatedControls bg={bg} onUpdate={update} />}
+      <BackgroundControls bg={bg} onUpdate={update} />
+
+      <ApplyBackgroundToAllButton />
+    </div>
+  )
+}
+
+/**
+ * "Apply to all slides": copies the active slide's background onto the rest of
+ * the deck as a single undo step. Leaf component so it subscribes only to the
+ * slide count; hidden for single-slide decks where there's nothing to apply to.
+ */
+function ApplyBackgroundToAllButton() {
+  const { t } = useTranslation("slides")
+  const slideCount = usePresentationStore(
+    (s) => s.draftPresentation?.slides.length ?? 0
+  )
+  if (slideCount < 2) return null
+
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="w-full text-xs"
+      onClick={() => {
+        usePresentationStore.getState().applyBackgroundToAllSlides()
+        toast.success(t("background.appliedToAll", { count: slideCount - 1 }))
+      }}
+    >
+      <CopyIcon className="mr-1.5 size-3" />
+      {t("background.applyToAll")}
+    </Button>
+  )
+}
+
+/**
+ * The background-type `<SelectItem>`s, for embedding in a `<SelectContent>`.
+ * Shared with the song editor, which adds its own "Theme" option above them.
+ */
+export function BackgroundTypeItems() {
+  const { t } = useTranslation("slides")
+  return (
+    <>
+      <SelectItem value="solid">{t("background.solidColor")}</SelectItem>
+      <SelectItem value="gradient">{t("background.gradient")}</SelectItem>
+      <SelectItem value="image">{t("rightPanel.image")}</SelectItem>
+      <SelectItem value="video">{t("rightPanel.video")}</SelectItem>
+      <SelectItem value="animated">{t("background.animated")}</SelectItem>
+      <SelectItem value="transparent">{t("background.transparent")}</SelectItem>
+    </>
+  )
+}
+
+/**
+ * The controls for `bg`'s current type only (color, gradient, media picker,
+ * animated params…). Store-agnostic: reused by the slide editor, theme design
+ * and the song editor's projection panel.
+ */
+export function BackgroundControls({
+  bg,
+  onUpdate,
+}: {
+  bg: SlideBackground
+  onUpdate: (bg: SlideBackground) => void
+}) {
+  const { t } = useTranslation("slides")
+  return (
+    <>
+      {bg.type === "solid" && <SolidControls bg={bg} onUpdate={onUpdate} />}
+      {bg.type === "gradient" && (
+        <GradientControls bg={bg} onUpdate={onUpdate} />
+      )}
+      {bg.type === "image" && <ImageControls bg={bg} onUpdate={onUpdate} />}
+      {bg.type === "video" && <VideoControls bg={bg} onUpdate={onUpdate} />}
+      {bg.type === "animated" && (
+        <AnimatedControls bg={bg} onUpdate={onUpdate} />
+      )}
       {bg.type === "transparent" && (
         <p className="text-[0.6875rem] text-muted-foreground">
           {t("background.transparentDescription")}
         </p>
       )}
-    </div>
+    </>
   )
 }
 
@@ -309,7 +335,9 @@ function AnimatedControls({
               size="icon-sm"
               className="size-7"
               aria-label={t("background.addColor")}
-              onClick={() => setAnim({ palette: [...anim.palette, CONTENT_COLORS.white] })}
+              onClick={() =>
+                setAnim({ palette: [...anim.palette, CONTENT_COLORS.white] })
+              }
             >
               <PlusIcon className="size-3" />
             </Button>

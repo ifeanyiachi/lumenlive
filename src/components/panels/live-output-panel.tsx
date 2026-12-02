@@ -206,13 +206,11 @@ export function LiveOutputPanel() {
       className={cn(
         "flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card",
         isLive &&
-          "border-success/70 shadow-halo shadow-success/90 ring-1 ring-success/25"
+          "border-success/70 shadow-halo ring-1 shadow-success/90 ring-success/25"
       )}
     >
       <PanelHeader
-        className={cn(
-          isLive && "border-success/30 bg-success/[0.05]"
-        )}
+        className={cn(isLive && "border-success/30 bg-success/[0.05]")}
         actionsClassName="w-full"
       >
         <div className="flex items-center gap-2">
@@ -238,10 +236,8 @@ export function LiveOutputPanel() {
             onClick={() => {
               // Lower-thirds / props are a Starter capability.
               if (
-                requireFeature(
-                  "props",
-                  "Lower-thirds & props",
-                  () => setPropsOpen(true)
+                requireFeature("props", "Lower-thirds & props", () =>
+                  setPropsOpen(true)
                 )
               )
                 setPropsOpen(true)
@@ -292,7 +288,7 @@ export function LiveOutputPanel() {
 
       <div
         className={cn(
-          "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-sunken p-3 transition-opacity ring-1 ring-inset",
+          "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-sunken p-3 ring-1 transition-opacity ring-inset",
           isLive ? "ring-success/30" : "ring-border/30",
           !isLive && "opacity-40"
         )}
@@ -336,7 +332,7 @@ export function LiveOutputPanel() {
               onAir={isLive}
             />
           ) : showSlide ? (
-            <SlideCanvas slide={liveSlide} />
+            <SlideCanvas slide={liveSlide} live />
           ) : !liveVerse && baseBackground ? (
             // Idle with a configured Clear & Idle background: show it here too
             // (image / video / solid / gradient), matching the audience idle

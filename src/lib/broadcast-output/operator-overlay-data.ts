@@ -7,6 +7,8 @@ import type {
 import type { BroadcastProp } from "@/types/broadcast"
 import type { Theme } from "@/types/theme"
 import { resolveAlertTheme, resolveCountdownTheme } from "@/lib/theme/resolve"
+import { hasContinuousMotion } from "@/lib/slide-renderer/predicates"
+import { slideVideoSources } from "@/lib/slide-renderer/videos"
 import {
   drawPropsOverlay,
   drawAlertOverlay,
@@ -106,17 +108,34 @@ export function activeCountdownEntries(
 
 /**
  * Whether the overlay layer needs a per-frame RAF: a marquee scrolls every
- * frame, a live countdown ticks/flashes, and a video in an alert/countdown theme
- * plays (`hasVideo`). Static text/image props and alert bars are
- * time-independent, so with none of these a single draw suffices.
+ * frame, a live countdown ticks/flashes, and an alert/countdown theme plays a
+ * video or otherwise moves on its own (`hasThemeMotion`: a video, animated
+ * background, scrolling text or timer — see {@link overlayThemesNeedAnimation}).
+ * Static text/image props and alert bars are time-independent, so with none of
+ * these a single draw suffices.
  */
 export function overlaysNeedAnimation(
   props: BroadcastProp[],
   countdownCount: number,
-  hasVideo = false
+  hasThemeMotion = false
 ): boolean {
   return (
-    hasVideo || countdownCount > 0 || props.some((p) => p.type === "marquee")
+    hasThemeMotion ||
+    countdownCount > 0 ||
+    props.some((p) => p.type === "marquee")
+  )
+}
+
+/**
+ * Whether any live alert/countdown theme needs per-frame redraws: it plays a
+ * video, or has continuous motion (animated background, scrolling text, timer).
+ * An alert is otherwise drawn once, so without this its motion freezes. Shared
+ * by the operator mirror and the audience output so both keep the same loop.
+ */
+export function overlayThemesNeedAnimation(themes: readonly Theme[]): boolean {
+  return (
+    slideVideoSources(...themes).length > 0 ||
+    themes.some((t) => hasContinuousMotion(t))
   )
 }
 
@@ -126,8 +145,8 @@ export function overlaysNeedAnimation(
  * filter (props → alerts → countdowns). `imageCache` is keyed by the raw
  * `imageUrl` the painters look up (image props, and the image elements and
  * backgrounds of alert/countdown themes) and `videoCache` by raw `videoUrl` (their
- * videos); `now` is epoch ms (marquee scroll +
- * countdown clock). Keeping this a single lib function means the operator draw
+ * videos); `now` is epoch ms (marquee scroll + countdown clock) and `frameTime`
+ * the monotonic frame clock themed overlays' animated backgrounds advance on. Keeping this a single lib function means the operator draw
  * path is testable and provably parallel to the audience's.
  */
 export function drawOperatorOverlays(
@@ -137,7 +156,8 @@ export function drawOperatorOverlays(
   state: OperatorOverlayState,
   imageCache: Map<string, HTMLImageElement>,
   now: number,
-  videoCache?: Map<string, HTMLVideoElement>
+  videoCache?: Map<string, HTMLVideoElement>,
+  frameTime?: number
 ): void {
   drawPropsOverlay(ctx, w, h, activeOverlayProps(state.props), imageCache, now)
   drawAlertOverlay(
@@ -146,7 +166,8 @@ export function drawOperatorOverlays(
     h,
     activeAlertEntries(state.activeAlerts, state.alertTemplates, state.themes),
     imageCache,
-    videoCache
+    videoCache,
+    frameTime
   )
   drawCountdownOverlay(
     ctx,
@@ -155,7 +176,8 @@ export function drawOperatorOverlays(
     activeCountdownEntries(state.activeCountdowns, state.timers, state.themes),
     now,
     imageCache,
-    videoCache
+    videoCache,
+    frameTime
   )
 }
 

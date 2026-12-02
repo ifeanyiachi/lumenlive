@@ -394,6 +394,46 @@ describe("generateSlidesFromSong", () => {
     }
   })
 
+  it("replaces the theme background with a custom background on every slide", () => {
+    const custom = {
+      type: "image" as const,
+      imageUrl: "asset://bg.jpg",
+      brightness: 0.8,
+    }
+    const deck = generateSlidesFromSong(
+      s,
+      arrangement(["c"]),
+      {
+        ...OPTS,
+        background: custom,
+        includeTitleSlide: true,
+        includeBlankEndSlide: true,
+      },
+      seededIds(),
+      NOW
+    )
+    for (const slide of deck.slides) {
+      expect(slide.background).toEqual(custom)
+      // Each slide owns a clone, never the options object itself.
+      expect(slide.background).not.toBe(custom)
+    }
+  })
+
+  it("lets transparency win over a custom background", () => {
+    const deck = generateSlidesFromSong(
+      s,
+      arrangement(["c"]),
+      {
+        ...OPTS,
+        transparentBackground: true,
+        background: { type: "solid", color: "#123456" },
+      },
+      seededIds(),
+      NOW
+    )
+    expect(deck.slides[0].background).toEqual({ type: "transparent" })
+  })
+
   it("falls back to a solid background for an unknown theme", () => {
     const deck = generateSlidesFromSong(
       s,

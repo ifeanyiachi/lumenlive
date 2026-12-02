@@ -532,6 +532,11 @@
           "title": "Allow edits freely",
           "description": "Changes apply straight away, as before the service."
         }
+      },
+      "liveShort": {
+        "locked": "Lock",
+        "hostApproves": "I approve",
+        "free": "Free"
       }
     },
     "goLive": {
@@ -564,6 +569,13 @@
       "urgent": {
         "title": "Urgent push",
         "description": "Devices you mark as urgent can put \"Needs approval\" content on screen without waiting. You're notified and can undo it. \"Not allowed\" content stays blocked."
+      },
+      "operatorsLabel": "What operators can put on screen",
+      "requestsLabel": "Requests and limits",
+      "short": {
+        "allowed": "Allowed",
+        "approval": "Approve",
+        "blocked": "Off"
       }
     },
     "devices": {
@@ -583,7 +595,8 @@
       "block": "Block",
       "unblock": "Unblock",
       "forget": "Forget",
-      "connected": "Connected now"
+      "connected": "Connected now",
+      "more": "More actions for {{name}}"
     },
     "roles": {
       "viewer": "Viewer",
@@ -614,7 +627,17 @@
         "awaiting": "Checking…",
         "pending": "Waiting for approval",
         "accepted": "Connected"
-      }
+      },
+      "statusOn": "Hosting",
+      "statusOff": "Not hosting",
+      "start": "Start hosting",
+      "stop": "Stop hosting",
+      "codesLater": "Start hosting to get the codes volunteers need.",
+      "visible": "Visible on the network",
+      "hidden": "Hidden: connect code only",
+      "approvalOn": "New devices need approval",
+      "fingerprintChip": "Fingerprint {{fingerprint}}",
+      "hideOtherAddresses": "Hide other addresses"
     },
     "join": {
       "title": "Join a session",
@@ -633,7 +656,12 @@
         "connecting": "Connecting…",
         "pending": "Waiting for the host to approve this device…",
         "reconnecting": "Lost the host. Reconnecting…"
-      }
+      },
+      "useCode": "Use a connect code instead",
+      "useList": "Pick from the list instead",
+      "joinNamed": "Join {{name}}",
+      "outputsNote": "The host drives the main and NDI outputs.",
+      "outputsTurnedOff": "Turned off {{names}} on this machine. The host drives the audience screens while you're in the session."
     },
     "network": {
       "title": "Check this network",
@@ -826,7 +854,56 @@
       "count_other": "{{count}} media files",
       "change": "Choose folder…",
       "useLibrary": "Use the media library",
-      "open": "Open folder"
+      "open": "Open folder",
+      "browse": "Browse shared files"
+    },
+    "start": {
+      "title": "How will this machine take part?",
+      "hint": "Not sure? The computer that drives the main screens hosts. Everyone else joins.",
+      "back": "Host or join",
+      "lockedHosting": "Stop hosting to join a session instead",
+      "lockedJoined": "Leave the session to host instead",
+      "host": {
+        "title": "Host this service",
+        "description": "This machine runs the screens and the schedule. Volunteers join it from their own computers.",
+        "point1": "Share a six-digit code with your team",
+        "point2": "Approve each new device",
+        "point3": "Decide what each person can do",
+        "cta": "Set up hosting"
+      },
+      "join": {
+        "title": "Join a session",
+        "description": "Help run another machine's service from here. The host keeps control of the main and NDI outputs.",
+        "point1": "Pick a session on this network",
+        "point2": "Type the host's join code",
+        "point3": "Help in the way your role allows",
+        "cta": "Find a session",
+        "found_one": "{{count}} session found on this network",
+        "found_other": "{{count}} sessions found on this network",
+        "searching": "Looking for sessions on this network…"
+      }
+    },
+    "tabs": {
+      "people": "People",
+      "permissions": "Permissions",
+      "access": "Access & network",
+      "activity": "Activity",
+      "requests": "Join requests waiting"
+    },
+    "joined": {
+      "tabs": {
+        "role": "Your role",
+        "files": "Shared files",
+        "cohost": "Co-host controls"
+      },
+      "role": {
+        "title": "You're joined as {{role}}",
+        "note": "The host sets the rules for each role. Ask them if you need more access.",
+        "viewer": "You follow the schedule and what's on screen. You can't change anything.",
+        "editor": "You can add, change and reorder schedule items when the host allows it.",
+        "operator": "You can edit the schedule and put things on screen. The host decides which kinds need approval.",
+        "cohost": "You can put anything on screen, and approve and manage other devices."
+      }
     }
   }
 }

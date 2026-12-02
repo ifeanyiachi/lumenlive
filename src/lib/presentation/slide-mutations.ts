@@ -259,3 +259,34 @@ export function reorderSlideAt(
   slides.splice(toIndex, 0, moved)
   return { ...draft, updatedAt: now, slides }
 }
+
+/**
+ * Copy the background of the slide at `sourceIndex` onto every other slide in
+ * the deck ("Apply background to all slides"). Each target gets its own
+ * `structuredClone` so no two slides share nested objects (gradient stops,
+ * animated palette) — a later edit to one slide must never bleed into another.
+ * Touched slides get their `updatedAt` bumped; the source slide is left as-is.
+ * Returns `null` when `sourceIndex` is out of range or the deck has no other
+ * slides, letting the store skip the undo snapshot for a no-op.
+ */
+export function applyBackgroundToAllSlides(
+  draft: Presentation,
+  sourceIndex: number,
+  now: number
+): Presentation | null {
+  const source = draft.slides[sourceIndex]
+  if (!source || draft.slides.length < 2) return null
+  return {
+    ...draft,
+    updatedAt: now,
+    slides: draft.slides.map((s, i) =>
+      i === sourceIndex
+        ? s
+        : {
+            ...s,
+            background: structuredClone(source.background),
+            updatedAt: now,
+          }
+    ),
+  }
+}

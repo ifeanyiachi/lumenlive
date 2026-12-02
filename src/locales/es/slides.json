@@ -322,6 +322,9 @@
     "makeTransparent": "Make transparent"
   },
   "background": {
+    "applyToAll": "Aplicar a todas las diapositivas",
+    "appliedToAll_one": "Fondo aplicado a {{count}} diapositiva más",
+    "appliedToAll_other": "Fondo aplicado a {{count}} diapositivas más",
     "title": "Fondo",
     "type": "Type",
     "solidColor": "Solid Color",

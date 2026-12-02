@@ -214,6 +214,47 @@ async fn joined(host: &mut Host) -> (Client, String) {
     (c, req.conn_id)
 }
 
+/// Join `host` with `pin` and the join code, accept, and expect a welcome.
+async fn welcomed_with(host: &mut Host, pin: Pin) {
+    let mut c = join(host.addr(), pin, CODE, "valid");
+    let HostEvent::Join(req) = host.next().await else {
+        panic!("expected a join request")
+    };
+    host.handle.resolve(
+        &req.conn_id,
+        JoinDecision::Accept {
+            role: "editor".into(),
+        },
+    );
+    assert!(matches!(
+        c.next_after_connect().await,
+        ClientEvent::Msg(HostMsg::Welcome { .. })
+    ));
+}
+
+/// The two ways a volunteer reaches a host — a connect code typed in, or a
+/// session picked from the network list — each work on their own with the
+/// join code; neither needs the other.
+#[tokio::test]
+async fn a_connect_code_or_a_discovered_session_each_join_on_their_own() {
+    // Connect code: the 10-byte fingerprint prefix packed in the code the
+    // host shows, as `collab_join` decodes it for `JoinTarget::Code`.
+    let mut by_code = host().await;
+    let SocketAddr::V4(v4) = by_code.addr() else {
+        unreachable!()
+    };
+    let target =
+        crate::code::decode(&crate::code::encode(v4, &by_code.identity.fingerprint())).unwrap();
+    assert_eq!(SocketAddr::V4(target.addr), by_code.addr());
+    welcomed_with(&mut by_code, target.pin).await;
+
+    // Session list: the full hex fingerprint from the mDNS record, as
+    // `collab_join` parses it for `JoinTarget::Discovered`.
+    let mut by_list = host().await;
+    let pin = Pin::from_hex(&by_list.identity.fingerprint_hex()).unwrap();
+    welcomed_with(&mut by_list, pin).await;
+}
+
 #[tokio::test]
 async fn accepted_joiner_gets_welcome_then_cached_state_then_updates() {
     let mut host = host().await;

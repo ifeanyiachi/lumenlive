@@ -19,6 +19,7 @@ import {
   BROADCAST_EVENTS,
 } from "@/services/broadcast-content-gateway"
 import type { RenderLoop } from "@/lib/broadcast-output/render-loop"
+import { overlayThemesNeedAnimation } from "@/lib/broadcast-output/operator-overlay-data"
 import type { OutputRuntime } from "../runtime"
 import { disposeSubscriptions, type EventDisposer } from "./registrar"
 
@@ -40,8 +41,9 @@ export function registerOverlayListeners(
   // Videos in the themes of live alerts/countdowns (a looping logo, a video
   // countdown background). Re-run after every change to either set: loads and
   // plays what is now needed (continuing anything already playing), pauses what
-  // only the overlays used, and keeps a per-frame redraw going while any plays —
-  // an alert is otherwise drawn once, which would freeze its video.
+  // only the overlays used, and keeps a per-frame redraw going while any plays or
+  // a theme otherwise moves (animated background, scrolling text, timer) — an
+  // alert is otherwise drawn once, which would freeze its motion.
   const syncOverlayVideos = () => {
     const themes: Theme[] = []
     for (const a of rt.activeAlerts.current) if (a.theme) themes.push(a.theme)
@@ -66,7 +68,7 @@ export function registerOverlayListeners(
         },
       })
     }
-    if (sources.length > 0) renderLoop.activate("overlayVideo")
+    if (overlayThemesNeedAnimation(themes)) renderLoop.activate("overlayVideo")
     else renderLoop.deactivate("overlayVideo")
   }
 

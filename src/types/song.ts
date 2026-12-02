@@ -10,7 +10,11 @@
  * timestamps.
  */
 
-import type { SlideTransitionType, AnimatedBackground } from "@/types/slide"
+import type {
+  SlideTransitionType,
+  AnimatedBackground,
+  SlideBackground,
+} from "@/types/slide"
 
 export type SongSectionType =
   | "verse"
@@ -79,6 +83,12 @@ export interface SongSlideOptions {
    * inherits the theme's own spec; individual fields merge over it.
    */
   animatedBackground?: Partial<AnimatedBackground>
+  /**
+   * A custom background that replaces the theme's (the theme still supplies
+   * lyric typography). Undefined uses the theme background. Ignored while
+   * `transparentBackground` is on. See `lib/song/song-background`.
+   */
+  background?: SlideBackground
 }
 
 /** Provenance — how a song entered the library. Useful for re-import/debug. */

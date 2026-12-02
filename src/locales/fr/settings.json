@@ -532,6 +532,11 @@
           "title": "Autoriser librement",
           "description": "Les modifications s'appliquent immédiatement, comme avant le culte."
         }
+      },
+      "liveShort": {
+        "locked": "Verrouiller",
+        "hostApproves": "J'approuve",
+        "free": "Libre"
       }
     },
     "goLive": {
@@ -564,6 +569,13 @@
       "urgent": {
         "title": "Envoi urgent",
         "description": "Les appareils marqués comme urgents peuvent afficher le contenu « Approbation requise » sans attendre. Vous êtes prévenu et pouvez annuler. Le contenu « Non autorisé » reste bloqué."
+      },
+      "operatorsLabel": "Ce que les opérateurs peuvent afficher",
+      "requestsLabel": "Demandes et limites",
+      "short": {
+        "allowed": "Autorisé",
+        "approval": "Approuver",
+        "blocked": "Non"
       }
     },
     "devices": {
@@ -583,7 +595,8 @@
       "block": "Bloquer",
       "unblock": "Débloquer",
       "forget": "Oublier",
-      "connected": "Connecté"
+      "connected": "Connecté",
+      "more": "Plus d'actions pour {{name}}"
     },
     "roles": {
       "viewer": "Lecteur",
@@ -614,7 +627,17 @@
         "awaiting": "Vérification…",
         "pending": "En attente d'approbation",
         "accepted": "Connecté"
-      }
+      },
+      "statusOn": "Hébergement en cours",
+      "statusOff": "Pas d'hébergement",
+      "start": "Commencer à héberger",
+      "stop": "Arrêter d'héberger",
+      "codesLater": "Commencez à héberger pour obtenir les codes dont les bénévoles ont besoin.",
+      "visible": "Visible sur le réseau",
+      "hidden": "Masquée : code de connexion uniquement",
+      "approvalOn": "Les nouveaux appareils doivent être approuvés",
+      "fingerprintChip": "Empreinte {{fingerprint}}",
+      "hideOtherAddresses": "Masquer les autres adresses"
     },
     "join": {
       "title": "Rejoindre une session",
@@ -633,7 +656,12 @@
         "connecting": "Connexion…",
         "pending": "En attente de l'approbation de l'hôte…",
         "reconnecting": "Connexion à l'hôte perdue. Reconnexion…"
-      }
+      },
+      "useCode": "Utiliser un code de connexion",
+      "useList": "Choisir dans la liste",
+      "joinNamed": "Rejoindre {{name}}",
+      "outputsNote": "L'hôte pilote les sorties principale et NDI.",
+      "outputsTurnedOff": "{{names}} a été éteint sur cet ordinateur. L'hôte pilote les écrans du public pendant la session."
     },
     "network": {
       "title": "Vérifier ce réseau",
@@ -826,7 +854,56 @@
       "count_other": "{{count}} fichiers multimédias",
       "change": "Choisir un dossier…",
       "useLibrary": "Utiliser la médiathèque",
-      "open": "Ouvrir le dossier"
+      "open": "Ouvrir le dossier",
+      "browse": "Parcourir les fichiers partagés"
+    },
+    "start": {
+      "title": "Quel rôle aura cet ordinateur ?",
+      "hint": "Vous hésitez ? L'ordinateur qui pilote les écrans principaux héberge. Les autres rejoignent.",
+      "back": "Héberger ou rejoindre",
+      "lockedHosting": "Arrêtez d'héberger pour rejoindre une session",
+      "lockedJoined": "Quittez la session pour héberger",
+      "host": {
+        "title": "Héberger ce culte",
+        "description": "Cet ordinateur pilote les écrans et le programme. Les bénévoles le rejoignent depuis leurs propres ordinateurs.",
+        "point1": "Partagez un code à six chiffres avec votre équipe",
+        "point2": "Approuvez chaque nouvel appareil",
+        "point3": "Décidez de ce que chacun peut faire",
+        "cta": "Configurer l'hébergement"
+      },
+      "join": {
+        "title": "Rejoindre une session",
+        "description": "Aidez à animer le culte d'un autre ordinateur depuis celui-ci. L'hôte garde le contrôle des sorties principale et NDI.",
+        "point1": "Choisissez une session sur ce réseau",
+        "point2": "Saisissez le code d'accès de l'hôte",
+        "point3": "Aidez selon ce que votre rôle permet",
+        "cta": "Trouver une session",
+        "found_one": "{{count}} session trouvée sur ce réseau",
+        "found_other": "{{count}} sessions trouvées sur ce réseau",
+        "searching": "Recherche de sessions sur ce réseau…"
+      }
+    },
+    "tabs": {
+      "people": "Personnes",
+      "permissions": "Autorisations",
+      "access": "Accès et réseau",
+      "activity": "Activité",
+      "requests": "Demandes d'accès en attente"
+    },
+    "joined": {
+      "tabs": {
+        "role": "Votre rôle",
+        "files": "Fichiers partagés",
+        "cohost": "Contrôles de co-hôte"
+      },
+      "role": {
+        "title": "Vous avez rejoint en tant que {{role}}",
+        "note": "L'hôte fixe les règles de chaque rôle. Demandez-lui si vous avez besoin de plus d'accès.",
+        "viewer": "Vous suivez le programme et ce qui est à l'écran. Vous ne pouvez rien modifier.",
+        "editor": "Vous pouvez ajouter, modifier et réordonner les éléments quand l'hôte le permet.",
+        "operator": "Vous pouvez modifier le programme et afficher du contenu. L'hôte décide de ce qui doit être approuvé.",
+        "cohost": "Vous pouvez tout afficher, et approuver et gérer les autres appareils."
+      }
     }
   }
 }

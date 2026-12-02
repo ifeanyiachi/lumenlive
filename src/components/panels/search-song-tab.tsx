@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input"
 import { useSongStore } from "@/stores/song-store"
 import { useDragSource } from "@/stores/drag-store"
 import { searchSongs } from "@/lib/song/song-search"
+import { sortByCreatedDesc } from "@/lib/created-order"
 import { addSongToSchedule } from "@/lib/schedule-song"
 import type { Song } from "@/types/song"
 
@@ -49,7 +50,12 @@ export function SearchSongTab() {
   const songs = useSongStore((s) => s.songs)
   const [query, setQuery] = useState("")
 
-  const filtered = useMemo(() => searchSongs(songs, query), [songs, query])
+  // Browsing (no query) lists most-recently-created first, matching the Media
+  // tab; a typed query keeps Fuse's relevance ranking.
+  const filtered = useMemo(
+    () => (query.trim() ? searchSongs(songs, query) : sortByCreatedDesc(songs)),
+    [songs, query]
+  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

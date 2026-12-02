@@ -2,6 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }))
 vi.mock("@tauri-apps/plugin-store", () => ({ load: vi.fn() }))
+/** Labels of the output windows a test pretends are open. */
+let openWindows: string[] = []
+vi.mock("@tauri-apps/api/window", () => ({
+  getAllWindows: vi.fn(async () => openWindows.map((label) => ({ label }))),
+  availableMonitors: vi.fn(async () => []),
+}))
 vi.mock("@tauri-apps/api/event", () => ({
   emitTo: vi.fn(() => Promise.resolve()),
   emit: vi.fn(() => Promise.resolve()),
@@ -100,6 +106,8 @@ vi.mock("@/services/collab-gateway", () => ({
   }),
 }))
 
+import { invoke } from "@tauri-apps/api/core"
+import { outputWindowLabel } from "@/lib/broadcast-routing"
 import * as gateway from "@/services/collab-gateway"
 import { checkOutputGate } from "@/services/output-gate"
 import { createDefaultPolicy } from "@/lib/collab"
@@ -194,7 +202,13 @@ beforeEach(async () => {
   const session = useCollabSessionStore.getState()
   if (session.host) await session.stopHosting()
   if (session.client && session.client.status !== "ended") await session.leave()
-  useCollabSessionStore.setState({ host: null, client: null, error: null })
+  useCollabSessionStore.setState({
+    host: null,
+    client: null,
+    error: null,
+    outputsTurnedOff: [],
+  })
+  openWindows = []
   useCollabStore.setState({ policy: createDefaultPolicy("123456") })
   useScheduleStore.setState({
     schedules: [],
@@ -342,15 +356,64 @@ describe("hosting", () => {
 describe("joining", () => {
   const target = { kind: "code" as const, code: "AAAA" }
 
-  it("refuses while a main output is on", async () => {
+  const withOutputs = (
+    outputs: {
+      id: string
+      name: string
+      enabled: boolean
+      mode: "normal" | "stage"
+    }[]
+  ) =>
     useBroadcastStore.setState({
-      outputs: [
-        { id: "o", enabled: true, mode: "normal" },
-      ] as unknown as ReturnType<typeof useBroadcastStore.getState>["outputs"],
-    })
+      outputs: outputs.map((o) => ({
+        ...o,
+        outputType: "display",
+        contentSource: { type: "independent" },
+      })),
+    } as unknown as Partial<ReturnType<typeof useBroadcastStore.getState>>)
+  const enabledOf = (id: string) =>
+    useBroadcastStore.getState().outputs.find((o) => o.id === id)?.enabled
+
+  beforeEach(() => {
+    // Tauri's invoke always returns a promise.
+    vi.mocked(invoke).mockResolvedValue(undefined)
+  })
+
+  it("switches on-screen main outputs off, then joins", async () => {
+    withOutputs([
+      { id: "main", name: "Program", enabled: true, mode: "normal" },
+      { id: "stage", name: "Stage", enabled: true, mode: "stage" },
+    ])
+    openWindows = [outputWindowLabel("main"), outputWindowLabel("stage")]
     await useCollabSessionStore.getState().join(target, "123456")
-    expect(g.join).not.toHaveBeenCalled()
-    expect(useCollabSessionStore.getState().error).toMatch(/outputs/)
+
+    expect(invoke).toHaveBeenCalledWith("stop_ndi", { outputId: "main" })
+    expect(invoke).toHaveBeenCalledWith("close_broadcast_window", {
+      outputId: "main",
+    })
+    // Stage displays face the platform, not the audience: left on.
+    expect(invoke).not.toHaveBeenCalledWith("close_broadcast_window", {
+      outputId: "stage",
+    })
+    expect(enabledOf("main")).toBe(false)
+    expect(enabledOf("stage")).toBe(true)
+    expect(useCollabSessionStore.getState().outputsTurnedOff).toEqual([
+      "Program",
+    ])
+    expect(useCollabSessionStore.getState().error).toBeNull()
+    expect(g.join).toHaveBeenCalled()
+  })
+
+  it("joins without a notice when no output is on screen", async () => {
+    // The default Program output is saved as enabled even with no window.
+    withOutputs([
+      { id: "main", name: "Program", enabled: true, mode: "normal" },
+    ])
+    await useCollabSessionStore.getState().join(target, "123456")
+
+    expect(enabledOf("main")).toBe(false)
+    expect(useCollabSessionStore.getState().outputsTurnedOff).toEqual([])
+    expect(g.join).toHaveBeenCalled()
   })
 
   it("follows the host's schedule, then keeps a copy", async () => {

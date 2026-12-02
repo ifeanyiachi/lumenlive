@@ -27,18 +27,18 @@ export function SharedFolderRow() {
 
   const folder = chosen ?? libraryPath
   return (
-    <div className="flex flex-col gap-2 rounded-lg border p-3">
+    <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
       <div className="flex items-start gap-2">
         <FolderIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
         <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-xs font-medium text-foreground">
+          <span className="text-[0.8125rem] font-medium text-foreground">
             {t("collaboration.files.hostTitle")}
           </span>
-          <span className="text-[0.625rem] leading-relaxed text-muted-foreground">
+          <span className="text-xs leading-relaxed text-muted-foreground">
             {t("collaboration.files.hostDescription")}
           </span>
           <span
-            className="truncate text-[0.625rem] text-foreground"
+            className="truncate text-xs text-foreground"
             title={folder ?? ""}
           >
             {folder ?? "—"}

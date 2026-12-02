@@ -1,7 +1,7 @@
 import type { StateCreator } from "zustand"
 import { createDefaultSlide } from "@/lib/slide-defaults"
 import * as slides from "@/lib/presentation/slide-mutations"
-import { newId } from "./internals"
+import { newId, pushUndo } from "./internals"
 import type { PresentationState } from "./types"
 
 /**
@@ -19,6 +19,7 @@ export type SlidesSlice = Pick<
   | "duplicateSlide"
   | "reorderSlide"
   | "setActiveSlideIndex"
+  | "applyBackgroundToAllSlides"
 >
 
 export const createSlidesSlice: StateCreator<
@@ -98,5 +99,20 @@ export const createSlidesSlice: StateCreator<
         selectedElementId: slide?.elements[0]?.id ?? null,
         editingTextElementId: null,
       }
+    }),
+
+  applyBackgroundToAllSlides: () =>
+    set((s) => {
+      if (!s.draftPresentation) return s
+      const draft = slides.applyBackgroundToAllSlides(
+        s.draftPresentation,
+        s.activeSlideIndex,
+        Date.now()
+      )
+      if (!draft) return s
+      // A discrete, deck-wide action: always its own undo step (not debounced),
+      // so one Ctrl+Z restores every slide's previous background.
+      pushUndo(s.draftPresentation)
+      return { draftPresentation: draft }
     }),
 })

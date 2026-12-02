@@ -33,21 +33,21 @@ export function ActivityLog() {
 
   if (activity.length === 0) {
     return (
-      <p className="text-[0.625rem] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {t("collaboration.activity.empty")}
       </p>
     )
   }
   const time = new Intl.DateTimeFormat(i18n.language, { timeStyle: "medium" })
   return (
-    <ol className="flex max-h-72 flex-col gap-1 overflow-y-auto rounded-md border p-2">
+    <ol className="flex max-h-80 flex-col gap-1.5 overflow-y-auto rounded-xl border bg-card p-3">
       {activity
         .slice(-SHOWN)
         .reverse()
         .map((entry) => (
           <li
             key={entry.id}
-            className="flex items-center gap-2 text-[0.625rem] leading-relaxed"
+            className="flex items-center gap-2 text-xs leading-relaxed"
           >
             <span className="shrink-0 text-muted-foreground tabular-nums">
               {time.format(entry.at)}

@@ -16,6 +16,7 @@ use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use serde::Serialize;
 
 use crate::error::CollabError;
+use crate::net;
 use crate::protocol::PROTOCOL_VERSION;
 
 pub const SERVICE_TYPE: &str = "_lumenlive._tcp.local.";
@@ -153,7 +154,13 @@ pub fn browse(
                         info.get_port(),
                         info.get_addresses_v4().into_iter().collect(),
                         |key| info.get_property_val_str(key).map(str::to_string),
-                    );
+                    )
+                    .map(|mut host| {
+                        // The joiner tries these in order; put the ones it can
+                        // actually reach first (read fresh: adapters change).
+                        net::rank_for_joiner(&mut host.addresses, &net::local_networks());
+                        host
+                    });
                     match host {
                         Some(host) => {
                             hosts.insert(info.get_fullname().to_string(), host.clone())

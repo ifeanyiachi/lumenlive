@@ -7,6 +7,7 @@ import { useDragSource } from "@/stores/drag-store"
 import { addSlideToSchedule } from "@/lib/schedule-slide"
 import { renderSlide } from "@/lib/slide-renderer"
 import { getSlideImageCache, ensureSlideImages } from "@/lib/slide-image-cache"
+import { sortByCreatedDesc } from "@/lib/created-order"
 import type { Presentation } from "@/types/slide"
 
 const THUMB_W = 128
@@ -83,8 +84,11 @@ export function SearchSlideTab() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return presentations
-    return presentations.filter((p) => p.name.toLowerCase().includes(q))
+    const matched = q
+      ? presentations.filter((p) => p.name.toLowerCase().includes(q))
+      : presentations
+    // Most-recently-created first, matching the Media tab.
+    return sortByCreatedDesc(matched)
   }, [presentations, query])
 
   return (

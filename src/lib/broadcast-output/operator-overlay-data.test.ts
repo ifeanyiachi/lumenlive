@@ -41,6 +41,7 @@ const {
   activeCountdownEntries,
   activeOverlayThemes,
   overlaysNeedAnimation,
+  overlayThemesNeedAnimation,
   drawOperatorOverlays,
 } = await import("./operator-overlay-data")
 
@@ -151,6 +152,34 @@ describe("overlay derivations", () => {
     // A playing video in an alert/countdown theme must keep moving.
     expect(overlaysNeedAnimation([prop({ type: "text" })], 0, true)).toBe(true)
   })
+
+  it("overlayThemesNeedAnimation is true for a theme that moves on its own", () => {
+    const base = {
+      background: { type: "solid", color: "#000" },
+      elements: [],
+    } as unknown as Theme
+    const animated = {
+      ...base,
+      background: { type: "animated", animated: { preset: "aurora" } },
+    } as unknown as Theme
+    const video = {
+      ...base,
+      background: { type: "video", videoUrl: "clip.mp4" },
+    } as unknown as Theme
+    const timer = {
+      ...base,
+      elements: [{ type: "timer" }],
+    } as unknown as Theme
+    const scrolling = {
+      ...base,
+      elements: [{ type: "text", scrolling: { speed: 1 } }],
+    } as unknown as Theme
+
+    expect(overlayThemesNeedAnimation([])).toBe(false)
+    expect(overlayThemesNeedAnimation([base])).toBe(false)
+    for (const t of [animated, video, timer, scrolling])
+      expect(overlayThemesNeedAnimation([base, t])).toBe(true)
+  })
 })
 
 describe("operator overlay op parity vs audience compositor", () => {
@@ -196,14 +225,23 @@ describe("operator overlay op parity vs audience compositor", () => {
       },
       cache,
       NOW,
-      videos
+      videos,
+      NOW
     )
 
     expect(calls.map((c) => c.fn)).toEqual(["props", "alerts", "countdowns"])
     const [p, a, c] = calls
     expect(p.args.slice(1)).toEqual([1920, 1080, audienceProps, cache, NOW])
     // Theme images/videos draw from the same caches the props/slides use.
-    expect(a.args.slice(1)).toEqual([1920, 1080, audienceAlerts, cache, videos])
+    // …and the same frame clock themed animated backgrounds advance on.
+    expect(a.args.slice(1)).toEqual([
+      1920,
+      1080,
+      audienceAlerts,
+      cache,
+      videos,
+      NOW,
+    ])
     expect(c.args.slice(1)).toEqual([
       1920,
       1080,
@@ -211,6 +249,7 @@ describe("operator overlay op parity vs audience compositor", () => {
       NOW,
       cache,
       videos,
+      NOW,
     ])
   })
 
@@ -232,7 +271,8 @@ describe("operator overlay op parity vs audience compositor", () => {
       },
       cache,
       NOW,
-      videos
+      videos,
+      NOW
     )
     const operatorOps = calls.map((c) => ({ fn: c.fn, args: c.args.slice(1) }))
 

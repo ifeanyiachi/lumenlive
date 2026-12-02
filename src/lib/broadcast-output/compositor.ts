@@ -311,7 +311,15 @@ function paintOverlays(
   if (!lf || lf.showProps)
     drawPropsOverlay(ctx, sw, sh, s.props, s.imageCache, s.now)
   if (!lf || lf.showAlerts)
-    drawAlertOverlay(ctx, sw, sh, s.alerts, s.imageCache, s.videoCache)
+    drawAlertOverlay(
+      ctx,
+      sw,
+      sh,
+      s.alerts,
+      s.imageCache,
+      s.videoCache,
+      s.frameTime
+    )
   if (!lf || lf.showCountdowns)
     drawCountdownOverlay(
       ctx,
@@ -320,7 +328,8 @@ function paintOverlays(
       s.countdowns,
       s.now,
       s.imageCache,
-      s.videoCache
+      s.videoCache,
+      s.frameTime
     )
 }
 

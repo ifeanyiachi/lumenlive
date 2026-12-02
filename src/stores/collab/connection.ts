@@ -143,7 +143,7 @@ export function startConnection(
       if (cancelled) return false
       if (!joinedOnce) {
         // Still joining: try the host's other addresses before giving up.
-        if (reason.kind === "unreachable" && index + 1 < initial.length) {
+        if (collab.shouldTryNextAddress(reason) && index + 1 < initial.length) {
           index++
           connectTo(initial[index]!)
           return true

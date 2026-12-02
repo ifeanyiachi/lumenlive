@@ -322,6 +322,9 @@
     "makeTransparent": "Make transparent"
   },
   "background": {
+    "applyToAll": "Appliquer à toutes les diapositives",
+    "appliedToAll_one": "Arrière-plan appliqué à {{count}} autre diapositive",
+    "appliedToAll_other": "Arrière-plan appliqué à {{count}} autres diapositives",
     "title": "Arrière-plan",
     "type": "Type",
     "solidColor": "Solid Color",

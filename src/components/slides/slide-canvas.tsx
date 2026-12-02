@@ -1,6 +1,11 @@
 import { memo, useCallback, useEffect, useRef } from "react"
 import { renderSlide, type ScriptureRenderPayload } from "@/lib/slide-renderer"
 import { runSlidePreviewEffect } from "@/lib/slide-renderer/preview-loop"
+import {
+  createLiveMotion,
+  liveMotionRenderOptions,
+  paintLiveTransition,
+} from "@/lib/slide-renderer/live-motion"
 import { getSlideImageCache } from "@/lib/slide-image-cache"
 import { cn } from "@/lib/utils"
 import type { Slide } from "@/types/slide"
@@ -19,6 +24,12 @@ interface SlideCanvasProps {
    * matches. Omitted for ordinary slides.
    */
   scriptureContent?: Map<string, ScriptureRenderPayload>
+  /**
+   * Play the slide the way the audience output does when it goes live: its
+   * transition from the previous slide and its entry/text-build animations.
+   * Only the Live monitor sets this; other previews show the final state.
+   */
+  live?: boolean
   className?: string
 }
 
@@ -33,12 +44,17 @@ export const SlideCanvas = memo(function SlideCanvas({
   slide,
   hideElements,
   scriptureContent,
+  live,
   className,
 }: SlideCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const videoCacheRef = useRef<Map<string, HTMLVideoElement>>(new Map())
   const rafRef = useRef<number>(0)
+  // Live-mode motion (transition snapshot + animation tracker), persistent so the
+  // snapshot canvas is reused, and the slide currently on the canvas.
+  const motionRef = useRef(createLiveMotion())
+  const shownSlideRef = useRef<Slide | null>(null)
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current
@@ -59,17 +75,36 @@ export const SlideCanvas = memo(function SlideCanvas({
         now: Date.now(),
         hideElements,
         scriptureContent,
+        ...(live ? liveMotionRenderOptions(motionRef.current) : {}),
       }
     )
-  }, [slide, hideElements, scriptureContent])
+    if (live) {
+      paintLiveTransition(ctx, 1920, 1080, motionRef.current, performance.now())
+    }
+  }, [slide, hideElements, scriptureContent, live])
 
   useEffect(() => {
-    return runSlidePreviewEffect(slide, draw, {
-      rafRef,
-      videoRef,
-      videoCache: videoCacheRef.current,
-    })
-  }, [draw, slide])
+    const dispose = runSlidePreviewEffect(
+      slide,
+      draw,
+      { rafRef, videoRef, videoCache: videoCacheRef.current },
+      live
+        ? {
+            motion: motionRef.current,
+            canvas: canvasRef.current,
+            previous: shownSlideRef.current,
+            width: 1920,
+            height: 1080,
+            caches: {
+              imageCache: getSlideImageCache(),
+              videoCache: videoCacheRef.current,
+            },
+          }
+        : undefined
+    )
+    shownSlideRef.current = slide
+    return dispose
+  }, [draw, slide, live])
 
   return (
     <canvas

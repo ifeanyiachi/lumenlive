@@ -37,13 +37,13 @@ export function NetworkCheck() {
   const realAddresses = result?.addresses.filter((a) => !a.likelyVirtual) ?? []
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border p-3">
+    <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
       <div className="flex items-center justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-foreground">
+          <span className="text-[0.8125rem] font-medium text-foreground">
             {t("collaboration.network.title")}
           </span>
-          <p className="text-[0.625rem] leading-relaxed text-muted-foreground">
+          <p className="text-xs leading-relaxed text-muted-foreground">
             {t("collaboration.network.description")}
           </p>
         </div>
@@ -60,13 +60,13 @@ export function NetworkCheck() {
       </div>
 
       {failed && (
-        <p className="text-[0.625rem] text-destructive">
+        <p className="text-xs text-destructive">
           {t("collaboration.network.failed")}
         </p>
       )}
 
       {result && (
-        <ul className="flex flex-col gap-1.5 text-[0.625rem] leading-relaxed">
+        <ul className="flex flex-col gap-1.5 text-xs leading-relaxed">
           {realAddresses.length === 0 ? (
             <li className="text-destructive">
               {t("collaboration.network.noAddress")}

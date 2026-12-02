@@ -1,10 +1,8 @@
 import { useMemo } from "react"
-import { RotateCcwIcon, PlusIcon, XIcon } from "lucide-react"
+import { RotateCcwIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { ColorSwatch } from "@/components/ui/color-swatch"
 import { Switch } from "@/components/ui/switch"
-import { Slider } from "@/components/ui/slider"
 import {
   Select,
   SelectContent,
@@ -15,19 +13,22 @@ import {
 import { useSettingsStore } from "@/stores/settings-store"
 import { useSongStore } from "@/stores/song-store"
 import { useThemesStore } from "@/stores/themes"
+import {
+  BackgroundControls,
+  BackgroundTypeItems,
+} from "@/components/slides/slide-background-properties"
+import { BackgroundMediaLibrary } from "@/components/slides/background-media-library"
 import { resolveSongSlideOptions } from "@/lib/song/song-to-slides"
-import { ANIMATED_PRESET_LABELS } from "@/lib/slide-renderer/animated-background"
+import {
+  applySongBackgroundMode,
+  songBackgroundMode,
+  type SongBackgroundMode,
+} from "@/lib/song/song-background"
 import { BUILTIN_THEMES } from "@/lib/theme/builtins"
 import { resolveLegacyThemeId } from "@/lib/theme/migrate/legacy-id"
-import type {
-  SlideTransitionType,
-  AnimatedBackground,
-  AnimatedBackgroundPreset,
-} from "@/types/slide"
-import type { Theme } from "@/types/theme"
+import type { SlideBackground, SlideTransitionType } from "@/types/slide"
 import type { Song, SongSlideOptions } from "@/types/song"
 import { useTranslation } from "react-i18next"
-import { CONTENT_COLORS } from "@/lib/content-colors"
 
 const BUILTIN_SONG_THEMES = BUILTIN_THEMES.filter((t) => t.type === "song")
 
@@ -37,15 +38,6 @@ const BUILTIN_SONG_THEMES = BUILTIN_THEMES.filter((t) => t.type === "song")
  * song theme (Settings → "Default Lyric Theme"). A real theme id is never this.
  */
 const DEFAULT_THEME_SENTINEL = "__default__"
-
-/** The animated-background spec of a song theme, or undefined if it isn't animated. */
-function themeAnimatedSpec(
-  themeId: string,
-  themes: Theme[]
-): AnimatedBackground | undefined {
-  const theme = themes.find((t) => t.id === resolveLegacyThemeId(themeId))
-  return theme?.background.animated
-}
 
 const TRANSITION_LABELS: Record<SlideTransitionType, string> = {
   cut: "None (cut)",
@@ -106,15 +98,33 @@ export function SongProjectionOptions({ song }: { song: Song }) {
   const isOverridden = (key: keyof SongSlideOptions) =>
     override[key] !== undefined
 
-  // Animated background: shown only when the chosen theme uses one. Effective
-  // spec = theme spec with any per-song override merged on top.
-  const themeSpec = themeAnimatedSpec(resolved.themeId, songThemes)
-  const animOverride = resolved.animatedBackground ?? {}
-  const effAnim: AnimatedBackground | undefined = themeSpec
-    ? { ...themeSpec, ...animOverride }
-    : undefined
-  const setAnim = (patch: Partial<AnimatedBackground>) =>
-    setField("animatedBackground", { ...animOverride, ...patch })
+  // Background source: the theme's own, or a custom one of any slide type.
+  // Only the chosen source's controls render (as in the slide editor).
+  const bgMode = songBackgroundMode(resolved)
+  const setBgMode = (mode: SongBackgroundMode) => {
+    if (mode === bgMode) return
+    const themeBackground = songThemes.find(
+      (t) => t.id === resolveLegacyThemeId(resolved.themeId)
+    )?.background
+    useSongStore.getState().updateSong(song.id, {
+      slideOptions: applySongBackgroundMode(
+        override,
+        defaults,
+        mode,
+        themeBackground
+      ),
+    })
+  }
+  const setBackground = (background: SlideBackground) =>
+    setField("background", background)
+  // Transparent lives in its own flag (no stored spec), so synthesize one for
+  // the controls; the theme source has no background controls at all.
+  const customBackground: SlideBackground | undefined =
+    bgMode === "theme"
+      ? undefined
+      : bgMode === "transparent"
+        ? { type: "transparent" }
+        : resolved.background
 
   return (
     <div className="flex flex-col gap-3 p-3">
@@ -122,154 +132,74 @@ export function SongProjectionOptions({ song }: { song: Song }) {
         {t("editor.projection")}
       </span>
 
-      {/* Theme */}
+      {/* Background — pick the source, then only its controls show */}
       <Field
-        label={t("editor.theme")}
-        overridden={isOverridden("themeId")}
-        onReset={() => resetField("themeId")}
+        label={t("editor.background")}
+        overridden={bgMode !== songBackgroundMode(defaults)}
+        onReset={() => setBgMode(songBackgroundMode(defaults))}
       >
         <Select
-          value={
-            isOverridden("themeId")
-              ? resolveLegacyThemeId(resolved.themeId)
-              : DEFAULT_THEME_SENTINEL
-          }
-          onValueChange={(v) => {
-            if (v === DEFAULT_THEME_SENTINEL) resetField("themeId")
-            else setField("themeId", v)
-          }}
+          value={bgMode}
+          onValueChange={(v) => setBgMode(v as SongBackgroundMode)}
         >
           <SelectTrigger className="h-7 w-full text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={DEFAULT_THEME_SENTINEL} className="text-xs">
-              {t("editor.defaultTheme", {
-                theme: defaultThemeName ? ` (${defaultThemeName})` : "",
-              })}
-            </SelectItem>
-            {songThemes.map((t) => (
-              <SelectItem key={t.id} value={t.id} className="text-xs">
-                {t.name}
-              </SelectItem>
-            ))}
+            <SelectItem value="theme">{t("editor.themeBackground")}</SelectItem>
+            <BackgroundTypeItems />
           </SelectContent>
         </Select>
       </Field>
 
-      {/* Animated background — only for animated themes */}
-      {effAnim && (
-        <div className="flex flex-col gap-3 rounded-md border border-border/60 bg-muted/30 p-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[0.625rem] font-medium tracking-wider text-muted-foreground uppercase">
-              {t("editor.animatedBackground")}
-            </span>
-            {isOverridden("animatedBackground") && (
-              <ResetButton onReset={() => resetField("animatedBackground")} />
-            )}
-          </div>
-
-          <Field
-            label={t("editor.style")}
-            overridden={false}
-            onReset={() => {}}
+      {bgMode === "theme" && (
+        <Field
+          label={t("editor.theme")}
+          overridden={isOverridden("themeId")}
+          onReset={() => resetField("themeId")}
+        >
+          <Select
+            value={
+              isOverridden("themeId")
+                ? resolveLegacyThemeId(resolved.themeId)
+                : DEFAULT_THEME_SENTINEL
+            }
+            onValueChange={(v) => {
+              if (v === DEFAULT_THEME_SENTINEL) resetField("themeId")
+              else setField("themeId", v)
+            }}
           >
-            <Select
-              value={effAnim.preset}
-              onValueChange={(v) =>
-                setAnim({ preset: v as AnimatedBackgroundPreset })
-              }
-            >
-              <SelectTrigger className="h-7 w-full text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(
-                  Object.entries(ANIMATED_PRESET_LABELS) as [
-                    AnimatedBackgroundPreset,
-                    string,
-                  ][]
-                ).map(([value, label]) => (
-                  <SelectItem key={value} value={value} className="text-xs">
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-
-          {/* Palette */}
-          <div className="flex flex-col gap-1">
-            <span className="text-[0.625rem] tracking-wider text-muted-foreground uppercase">
-              {t("editor.colors")}
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {effAnim.palette.map((color, i) => (
-                <div key={i} className="group relative">
-                  <ColorSwatch
-                    value={color}
-                    onChange={(hex) => {
-                      const next = [...effAnim.palette]
-                      next[i] = hex
-                      setAnim({ palette: next })
-                    }}
-                    className="size-7"
-                    title={t("editor.color", { number: i + 1 })}
-                  />
-                  {effAnim.palette.length > 1 && (
-                    <button
-                      type="button"
-                      aria-label={t("editor.removeColor", { number: i + 1 })}
-                      onClick={() =>
-                        setAnim({
-                          palette: effAnim.palette.filter((_, j) => j !== i),
-                        })
-                      }
-                      className="absolute -top-1 -right-1 hidden rounded-full bg-background text-muted-foreground shadow group-hover:block hover:text-foreground"
-                    >
-                      <XIcon className="size-3" />
-                    </button>
-                  )}
-                </div>
+            <SelectTrigger className="h-7 w-full text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={DEFAULT_THEME_SENTINEL} className="text-xs">
+                {t("editor.defaultTheme", {
+                  theme: defaultThemeName ? ` (${defaultThemeName})` : "",
+                })}
+              </SelectItem>
+              {songThemes.map((t) => (
+                <SelectItem key={t.id} value={t.id} className="text-xs">
+                  {t.name}
+                </SelectItem>
               ))}
-              {effAnim.palette.length < 4 && (
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  className="size-7"
-                  aria-label={t("library.addColor")}
-                  onClick={() =>
-                    setAnim({ palette: [...effAnim.palette, CONTENT_COLORS.white] })
-                  }
-                >
-                  <PlusIcon className="size-3" />
-                </Button>
-              )}
-            </div>
-          </div>
+            </SelectContent>
+          </Select>
+        </Field>
+      )}
 
-          {/* Speed */}
-          <SliderField
-            label={t("editor.speed")}
-            value={effAnim.speed}
-            min={0.25}
-            max={2}
-            step={0.05}
-            format={(n) => `${n.toFixed(2)}×`}
-            onChange={(n) => setAnim({ speed: n })}
-          />
-
-          {/* Intensity */}
-          <SliderField
-            label={t("editor.intensity")}
-            value={effAnim.intensity}
-            min={0}
-            max={1}
-            step={0.05}
-            format={(n) => `${Math.round(n * 100)}%`}
-            onChange={(n) => setAnim({ intensity: n })}
-          />
-        </div>
+      {(bgMode === "image" || bgMode === "video") && (
+        <BackgroundMediaLibrary
+          onApplyImage={(url) =>
+            setBackground({ type: "image", imageUrl: url, brightness: 1 })
+          }
+          onApplyVideo={(url) =>
+            setBackground({ type: "video", videoUrl: url, brightness: 1 })
+          }
+        />
+      )}
+      {customBackground && (
+        <BackgroundControls bg={customBackground} onUpdate={setBackground} />
       )}
 
       {/* Max lines per slide */}
@@ -350,13 +280,6 @@ export function SongProjectionOptions({ song }: { song: Song }) {
       </Field>
 
       <ToggleField
-        label={t("editor.transparentBackground")}
-        checked={resolved.transparentBackground}
-        overridden={isOverridden("transparentBackground")}
-        onChange={(v) => setField("transparentBackground", v)}
-        onReset={() => resetField("transparentBackground")}
-      />
-      <ToggleField
         label={t("editor.breakBlankLines")}
         checked={resolved.breakOnBlankLines}
         overridden={isOverridden("breakOnBlankLines")}
@@ -423,40 +346,6 @@ function Field({
       </span>
       {children}
     </label>
-  )
-}
-
-function SliderField({
-  label,
-  value,
-  min,
-  max,
-  step,
-  format,
-  onChange,
-}: {
-  label: string
-  value: number
-  min: number
-  max: number
-  step: number
-  format: (n: number) => string
-  onChange: (value: number) => void
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="flex items-center justify-between text-[0.625rem] tracking-wider text-muted-foreground uppercase">
-        {label}
-        <span className="tabular-nums">{format(value)}</span>
-      </span>
-      <Slider
-        value={[value]}
-        min={min}
-        max={max}
-        step={step}
-        onValueChange={([v]) => onChange(v)}
-      />
-    </div>
   )
 }
 

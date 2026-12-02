@@ -1,18 +1,29 @@
-import { CopyIcon } from "lucide-react"
+import { useState } from "react"
+import {
+  CopyIcon,
+  LockIcon,
+  RefreshCwIcon,
+  ShieldCheckIcon,
+  WifiIcon,
+} from "lucide-react"
 import { toast } from "sonner"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
-import { Switch } from "@/components/ui/switch"
+import { Input } from "@/components/ui/input"
+import { formatJoinCode } from "@/lib/collab"
+import { cn } from "@/lib/utils"
 import { useCollabSessionStore } from "@/stores/collab-session-store"
-import type { PeerInfo } from "@/types/collab-session"
+import { useCollabStore } from "@/stores/collab-store"
 
+import { SectionLabel, StatusChip, StatusDot } from "./settings-parts"
 import { shortFingerprint } from "./session-text"
 
 /**
- * Settings → Collaboration → "Host this machine": the on/off switch and,
- * while hosting, everything a volunteer needs to join (connect code, join
- * code lives in the Session group) plus who is connected or waiting.
+ * Settings → Collaboration → host screen, top card: whether this machine is
+ * hosting, the one button that starts or stops it, the session name, and —
+ * while hosting — the two codes volunteers need. Who is connected lives in
+ * the People tab below.
  */
 
 function copy(text: string, done: string) {
@@ -22,190 +33,240 @@ function copy(text: string, done: string) {
     .catch(() => {})
 }
 
-function PeerRow({ peer }: { peer: PeerInfo }) {
+function SessionNameField() {
   const { t } = useTranslation("settings")
+  const sessionName = useCollabStore((s) => s.policy.sessionName)
   return (
-    <div className="flex items-center justify-between gap-3 px-3 py-2">
-      <div className="flex min-w-0 flex-col">
-        <span className="truncate text-xs text-foreground">
-          {peer.deviceName}
-        </span>
-        <span className="truncate text-[0.625rem] text-muted-foreground">
-          {[peer.userName, peer.remoteIp].filter(Boolean).join(" · ")}
-        </span>
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor="collab-session-name">
+        <SectionLabel>{t("collaboration.session.name.title")}</SectionLabel>
+      </label>
+      <Input
+        id="collab-session-name"
+        value={sessionName}
+        maxLength={60}
+        placeholder={t("collaboration.session.name.placeholder")}
+        onChange={(e) =>
+          useCollabStore
+            .getState()
+            .updateSession({ sessionName: e.target.value })
+        }
+        className="h-9 text-sm font-medium"
+      />
+      <p className="text-xs text-muted-foreground">
+        {t("collaboration.session.name.description")}
+      </p>
+    </div>
+  )
+}
+
+function JoinCodeTile() {
+  const { t } = useTranslation("settings")
+  const joinCode = useCollabStore((s) => s.policy.joinCode)
+  return (
+    <div className="flex min-w-0 flex-col gap-2 rounded-lg border bg-background/60 p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <SectionLabel>{t("collaboration.session.joinCode.title")}</SectionLabel>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onClick={() => useCollabStore.getState().regenerateJoinCode()}
+          aria-label={t("collaboration.session.joinCode.regenerate")}
+          title={t("collaboration.session.joinCode.regenerate")}
+        >
+          <RefreshCwIcon />
+        </Button>
       </div>
-      <span className="shrink-0 text-[0.625rem] text-muted-foreground">
-        {peer.status === "accepted" && peer.role
-          ? t(`collaboration.roles.${peer.role}`, { defaultValue: peer.role })
-          : t(`collaboration.hosting.peerStatus.${peer.status}`)}
+      <span className="font-mono text-3xl leading-none tracking-[0.14em] text-foreground tabular-nums">
+        {formatJoinCode(joinCode)}
       </span>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        {t("collaboration.session.joinCode.description")}
+      </p>
+    </div>
+  )
+}
+
+function ConnectCodeTile() {
+  const { t } = useTranslation("settings")
+  const codes = useCollabSessionStore((s) => s.host?.info.connectCodes)
+  const [showOthers, setShowOthers] = useState(false)
+  const primary = codes?.[0]
+  const others = codes?.slice(1) ?? []
+
+  return (
+    <div className="flex min-w-0 flex-col gap-2 rounded-lg border bg-background/60 p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <SectionLabel>{t("collaboration.hosting.connectCode")}</SectionLabel>
+        {primary && (
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() =>
+              copy(primary.code, t("collaboration.hosting.copied"))
+            }
+            aria-label={t("collaboration.hosting.copy")}
+          >
+            <CopyIcon />
+            {t("collaboration.hosting.copy")}
+          </Button>
+        )}
+      </div>
+      {primary ? (
+        <>
+          <code className="font-mono text-xs break-all text-muted-foreground">
+            {primary.code}
+          </code>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {t("collaboration.hosting.connectCodeHint", {
+              ip: primary.ip,
+              interface: primary.interface,
+            })}
+          </p>
+          {others.length > 0 && (
+            <button
+              type="button"
+              className="self-start text-xs font-medium text-primary hover:underline"
+              onClick={() => setShowOthers((v) => !v)}
+              aria-expanded={showOthers}
+            >
+              {showOthers
+                ? t("collaboration.hosting.hideOtherAddresses")
+                : t("collaboration.hosting.otherAddresses", {
+                    count: others.length,
+                  })}
+            </button>
+          )}
+          {showOthers && (
+            <ul className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+              {others.map((c) => (
+                <li key={c.code} className="flex flex-col">
+                  <span>
+                    {c.interface} · {c.ip}
+                    {c.likelyVirtual &&
+                      ` · ${t("collaboration.hosting.virtual")}`}
+                  </span>
+                  <code className="font-mono break-all">{c.code}</code>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : (
+        <p className="text-xs leading-relaxed text-destructive">
+          {t("collaboration.hosting.noAddress")}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function HostingChips() {
+  const { t } = useTranslation("settings")
+  const announced = useCollabSessionStore(
+    (s) => s.host?.info.discoverable ?? false
+  )
+  const fingerprint = useCollabSessionStore(
+    (s) => s.host?.info.fingerprint ?? ""
+  )
+  const requireApproval = useCollabStore(
+    (s) => s.policy.requireApprovalForNewDevices
+  )
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      <StatusChip tone={announced ? "positive" : "neutral"}>
+        <WifiIcon />
+        {announced
+          ? t("collaboration.hosting.visible")
+          : t("collaboration.hosting.hidden")}
+      </StatusChip>
+      <StatusChip>
+        <ShieldCheckIcon />
+        {t("collaboration.hosting.fingerprintChip", {
+          fingerprint: shortFingerprint(fingerprint),
+        })}
+      </StatusChip>
+      {requireApproval && (
+        <StatusChip>
+          <LockIcon />
+          {t("collaboration.hosting.approvalOn")}
+        </StatusChip>
+      )}
     </div>
   )
 }
 
 export function HostingCard({ entitled }: { entitled: boolean }) {
   const { t } = useTranslation("settings")
-  const host = useCollabSessionStore((s) => s.host)
+  const hosting = useCollabSessionStore((s) => s.host !== null)
   const busy = useCollabSessionStore((s) => s.busy)
-  const joined = useCollabSessionStore(
-    (s) => s.client !== null && s.client.status !== "ended"
+  const port = useCollabSessionStore((s) => s.host?.info.port ?? null)
+  const connected = useCollabSessionStore(
+    (s) => s.host?.peers.filter((p) => p.status === "accepted").length ?? 0
+  )
+  const discoveryError = useCollabSessionStore(
+    (s) => s.host?.info.discoveryError ?? null
   )
 
-  const toggle = (on: boolean) => {
+  const toggle = () => {
     const store = useCollabSessionStore.getState()
-    void (on ? store.startHosting() : store.stopHosting())
+    void (hosting ? store.stopHosting() : store.startHosting())
   }
 
-  const primary = host?.info.connectCodes[0]
-  const others = host?.info.connectCodes.slice(1) ?? []
-
   return (
-    <div className="flex flex-col gap-3 rounded-lg border p-3">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-foreground">
-            {t("collaboration.session.host.title")}
-          </span>
-          <p className="text-[0.625rem] leading-relaxed text-muted-foreground">
-            {host
-              ? t("collaboration.hosting.active", {
-                  count: host.peers.filter((p) => p.status === "accepted")
-                    .length,
-                  port: host.info.port,
-                })
-              : joined
-                ? t("collaboration.hosting.leaveFirst")
+    <section
+      className={cn(
+        "flex flex-col gap-4 rounded-xl border bg-card p-4",
+        hosting && "border-success/40"
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <StatusDot live={hosting} />
+          <div className="flex min-w-0 flex-col">
+            <span className="text-sm font-semibold text-foreground">
+              {hosting
+                ? t("collaboration.hosting.statusOn")
+                : t("collaboration.hosting.statusOff")}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {hosting && port !== null
+                ? t("collaboration.hosting.active", { count: connected, port })
                 : t("collaboration.hosting.description")}
-          </p>
+            </span>
+          </div>
         </div>
-        <Switch
-          checked={host !== null}
-          disabled={busy || (!host && (!entitled || joined))}
-          onCheckedChange={toggle}
-          aria-label={t("collaboration.session.host.title")}
-        />
+        <Button
+          variant={hosting ? "outline" : "default"}
+          disabled={busy || (!hosting && !entitled)}
+          onClick={toggle}
+        >
+          {hosting
+            ? t("collaboration.hosting.stop")
+            : t("collaboration.hosting.start")}
+        </Button>
       </div>
 
-      {host && (
+      <SessionNameField />
+
+      {hosting ? (
         <>
-          {primary ? (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[0.625rem] font-medium tracking-wider text-muted-foreground uppercase">
-                {t("collaboration.hosting.connectCode")}
-              </span>
-              <div className="flex items-center gap-2">
-                <code className="rounded bg-muted px-2 py-1 font-mono text-xs tracking-wider text-foreground">
-                  {primary.code}
-                </code>
-                <Button
-                  variant="outline"
-                  size="icon-xs"
-                  onClick={() =>
-                    copy(primary.code, t("collaboration.hosting.copied"))
-                  }
-                  aria-label={t("collaboration.hosting.copy")}
-                  title={t("collaboration.hosting.copy")}
-                >
-                  <CopyIcon />
-                </Button>
-              </div>
-              <p className="text-[0.625rem] leading-relaxed text-muted-foreground">
-                {t("collaboration.hosting.connectCodeHint", {
-                  ip: primary.ip,
-                  interface: primary.interface,
-                })}
-              </p>
-              {others.length > 0 && (
-                <details className="text-[0.625rem] text-muted-foreground">
-                  <summary className="cursor-pointer">
-                    {t("collaboration.hosting.otherAddresses", {
-                      count: others.length,
-                    })}
-                  </summary>
-                  <ul className="mt-1 flex flex-col gap-1">
-                    {others.map((c) => (
-                      <li key={c.code} className="flex flex-col">
-                        <span>
-                          {c.interface} · {c.ip}
-                          {c.likelyVirtual &&
-                            ` · ${t("collaboration.hosting.virtual")}`}
-                        </span>
-                        <code className="font-mono">{c.code}</code>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </div>
-          ) : (
-            <p className="text-[0.625rem] leading-relaxed text-destructive">
-              {t("collaboration.hosting.noAddress")}
-            </p>
-          )}
-
-          <p className="text-[0.625rem] text-muted-foreground">
-            {t("collaboration.hosting.fingerprint", {
-              fingerprint: shortFingerprint(host.info.fingerprint),
-            })}
-          </p>
-
-          {host.info.discoveryError && (
-            <p className="text-[0.625rem] leading-relaxed text-destructive">
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <JoinCodeTile />
+            <ConnectCodeTile />
+          </div>
+          <HostingChips />
+          {discoveryError && (
+            <p className="text-xs leading-relaxed text-destructive">
               {t("collaboration.hosting.discoveryFailed")}
             </p>
           )}
-
-          {host.approvals.length > 0 && (
-            <div className="flex flex-col divide-y rounded-md border border-primary/40">
-              {host.approvals.map((req) => (
-                <div
-                  key={req.connId}
-                  className="flex items-center justify-between gap-3 px-3 py-2"
-                >
-                  <span className="min-w-0 truncate text-xs text-foreground">
-                    {t("collaboration.hosting.wantsToJoin", {
-                      name: req.userName
-                        ? `${req.deviceName} (${req.userName})`
-                        : req.deviceName,
-                    })}
-                  </span>
-                  <div className="flex shrink-0 gap-1.5">
-                    <Button
-                      size="xs"
-                      onClick={() =>
-                        void useCollabSessionStore
-                          .getState()
-                          .approveJoin(req.connId)
-                      }
-                    >
-                      {t("collaboration.hosting.approve")}
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      onClick={() =>
-                        void useCollabSessionStore
-                          .getState()
-                          .declineJoin(req.connId)
-                      }
-                    >
-                      {t("collaboration.hosting.decline")}
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {host.peers.length > 0 && (
-            <div className="flex flex-col divide-y rounded-md border">
-              {host.peers.map((peer) => (
-                <PeerRow key={peer.connId} peer={peer} />
-              ))}
-            </div>
-          )}
         </>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {t("collaboration.hosting.codesLater")}
+        </p>
       )}
-    </div>
+    </section>
   )
 }

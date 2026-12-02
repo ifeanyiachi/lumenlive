@@ -23,13 +23,15 @@ export function slideHasVideo(slide: Slide): boolean {
   )
 }
 
-export function slideHasScrollingText(slide: Slide): boolean {
+export function slideHasScrollingText(slide: Pick<Slide, "elements">): boolean {
   return slide.elements.some(
     (el) => el.type === "text" && !!(el as SlideTextElement).scrolling
   )
 }
 
-export function slideHasAnimatedBackground(slide: Slide): boolean {
+export function slideHasAnimatedBackground(
+  slide: Pick<Slide, "background">
+): boolean {
   return slide.background.type === "animated" && !!slide.background.animated
 }
 
@@ -40,8 +42,24 @@ export function slideHasAnimatedBackground(slide: Slide): boolean {
  * {@link slideHasScrollingText}/{@link slideHasAnimatedBackground} play for their
  * animated content.
  */
-export function slideHasTimer(slide: Slide): boolean {
+export function slideHasTimer(slide: Pick<Slide, "elements">): boolean {
   return slide.elements.some((el) => el.type === "timer")
+}
+
+/**
+ * True when slide-shaped content (a slide, or a theme painted as one) changes
+ * frame to frame on its own: an animated background, scrolling text, or a timer.
+ * Surfaces that otherwise draw on change only (themed alert/countdown overlays)
+ * use this to keep a per-frame redraw going, or the motion freezes.
+ */
+export function hasContinuousMotion(
+  content: Pick<Slide, "background" | "elements">
+): boolean {
+  return (
+    slideHasAnimatedBackground(content) ||
+    slideHasScrollingText(content) ||
+    slideHasTimer(content)
+  )
 }
 
 /**

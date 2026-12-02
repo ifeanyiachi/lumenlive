@@ -14,7 +14,10 @@
  *      otherwise creating and caching one;
  *   4. play the slide's video elements (always muted on the operator side) and
  *      keep a redraw loop going while any are on the slide; cached videos the
- *      new slide does not use are paused.
+ *      new slide does not use are paused;
+ *   5. keep redrawing while text scrolls, and — on the live monitor, which
+ *      passes `live` — while the slide's entry/text-build animation or
+ *      transition plays (see `live-motion`), stopping once nothing moves.
  *
  * Returns a disposer that cancels the frame loop (call it on effect cleanup). No
  * React/Zustand/Tauri here — only DOM primitives (`<video>`, `requestAnimationFrame`),
@@ -24,11 +27,19 @@
 import type { Slide } from "@/types/slide"
 import {
   slideHasAnimatedBackground,
+  slideHasScrollingText,
   slideHasTimer,
   slideHasVideoBackground,
 } from "./predicates"
 import { ensureSlideImages } from "@/lib/slide-image-cache"
 import { ensureVideo, pauseVideosExcept, slideVideoSources } from "./videos"
+import {
+  advanceLiveMotion,
+  beginLiveMotion,
+  liveMotionPending,
+  type BeginLiveMotionInput,
+  type LiveMotion,
+} from "./live-motion"
 
 /**
  * Persistent per-canvas handles the loop reads and mutates across effect runs.
@@ -45,14 +56,29 @@ export interface SlidePreviewRefs {
 }
 
 /**
- * Run the slide-preview effect body once and return its cleanup. Behaviour is
- * byte-identical to the two inline effects it replaces.
+ * Live-monitor motion: the persistent {@link LiveMotion} the caller's `draw`
+ * reads (via `liveMotionRenderOptions` / `paintLiveTransition`), plus what
+ * {@link beginLiveMotion} needs to snapshot the outgoing slide.
+ */
+export interface SlidePreviewLive extends Omit<BeginLiveMotionInput, "now"> {
+  motion: LiveMotion
+}
+
+/**
+ * Run the slide-preview effect body once and return its cleanup. Without
+ * `live`, behaviour matches the two inline effects it replaced (plus a redraw
+ * loop for scrolling text, which they never ran — so scrolling text froze).
  */
 export function runSlidePreviewEffect(
   slide: Slide,
   draw: () => void,
-  refs: SlidePreviewRefs
+  refs: SlidePreviewRefs,
+  live?: SlidePreviewLive
 ): () => void {
+  if (live) {
+    const { motion, ...input } = live
+    beginLiveMotion(motion, slide, { ...input, now: performance.now() })
+  }
   draw()
 
   if (slide.background.type === "image") {
@@ -69,10 +95,26 @@ export function runSlidePreviewEffect(
   const videoSources = slideVideoSources(slide)
   pauseVideosExcept(refs.videoCache, new Set(videoSources.map((v) => v.url)))
 
+  // One loop per run. Continuous content (animated background, timer, scrolling
+  // text, playing video) keeps it going forever; a live entry animation or
+  // transition keeps it going only until it finishes.
+  let continuous = false
+  let running = false
   const startLoop = () => {
+    continuous = true
+    ensureLoop()
+  }
+  const ensureLoop = () => {
+    if (running) return
+    running = true
     const tick = () => {
+      if (live) advanceLiveMotion(live.motion, performance.now())
       draw()
-      refs.rafRef.current = requestAnimationFrame(tick)
+      if (continuous || (live && liveMotionPending(live.motion))) {
+        refs.rafRef.current = requestAnimationFrame(tick)
+      } else {
+        running = false
+      }
     }
     refs.rafRef.current = requestAnimationFrame(tick)
   }
@@ -85,7 +127,11 @@ export function runSlidePreviewEffect(
     ensureVideo(refs.videoCache, src, { forceMute: true, onReady: draw })
   }
 
-  if (slideHasAnimatedBackground(slide) || slideHasTimer(slide)) {
+  if (
+    slideHasAnimatedBackground(slide) ||
+    slideHasTimer(slide) ||
+    slideHasScrollingText(slide)
+  ) {
     startLoop()
   } else if (elementVideos.length > 0 && !slideHasVideoBackground(slide)) {
     // Video elements move every frame; the video-background branch below runs
@@ -114,6 +160,8 @@ export function runSlidePreviewEffect(
       video.load()
     }
   }
+
+  if (live && liveMotionPending(live.motion)) ensureLoop()
 
   return () => {
     cancelAnimationFrame(refs.rafRef.current)

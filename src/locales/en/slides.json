@@ -322,6 +322,9 @@
     "makeTransparent": "Make transparent"
   },
   "background": {
+    "applyToAll": "Apply to all slides",
+    "appliedToAll_one": "Background applied to {{count}} other slide",
+    "appliedToAll_other": "Background applied to {{count}} other slides",
     "title": "Background",
     "type": "Type",
     "solidColor": "Solid Color",
