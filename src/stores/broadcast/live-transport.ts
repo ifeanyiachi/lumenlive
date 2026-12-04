@@ -14,8 +14,6 @@ import { useThemesStore } from "@/stores/themes"
 import { toWebContentPayload } from "@/lib/broadcast/web-payload"
 import { isSameLiveVideo, liveCueTarget } from "@/lib/live-output/web-cue"
 import { readPreviewWebClock } from "@/services/preview-web-clock"
-// TEMP media-debug
-import { mediaDebug } from "@/services/yt-debug"
 import type { BroadcastState, BroadcastSource } from "./types"
 import { clearWebOutputs, emitVisibility } from "./internals"
 import { notifyTakeBlocked } from "./take-blocked"
@@ -145,14 +143,6 @@ export const createLiveTransportSlice: StateCreator<
     source?: BroadcastSource
   ) => {
     const hadWeb = get().liveWeb !== null
-    // TEMP media-debug
-    mediaDebug("STORE", "commitMediaLive", {
-      filePath: liveMedia?.filePath,
-      mediaType: liveMedia?.mediaType,
-      isLive: get().isLive,
-      hadWeb,
-      outputs: get().outputs.map((o) => `${o.id}:${o.enabled}`),
-    })
     set({
       ...clearedLiveFields(),
       liveMedia,
@@ -491,7 +481,6 @@ export const createLiveTransportSlice: StateCreator<
       get().syncBroadcastOutput()
     },
     sendMediaTransport: (action, position) => {
-      mediaDebug("TO-OUTPUT", `send ${action}`, { position }) // TEMP media-debug
       broadcastOutputEvent(get().outputs, BROADCAST_EVENTS.mediaTransport, {
         action,
         position,

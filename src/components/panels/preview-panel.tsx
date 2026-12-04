@@ -36,8 +36,6 @@ import {
   snapMediaClock,
 } from "@/lib/live-output/playback-sync"
 import { useMonitorSync } from "@/hooks/use-monitor-sync"
-// TEMP media-debug
-import { mediaDebug } from "@/services/yt-debug"
 import { isEditableTarget } from "@/lib/dom/is-editable-target"
 import {
   sortMarkers,
@@ -124,17 +122,6 @@ function MediaPreview({
   // stuttering on normal progress updates.
   useEffect(() => {
     const el = mediaRef.current
-    // TEMP media-debug
-    if (isLiveClip)
-      mediaDebug("PREVIEW", "follow", {
-        hasEl: !!el,
-        echo: mediaTransport
-          ? {
-              playing: mediaTransport.playing,
-              position: mediaTransport.position,
-            }
-          : null,
-      })
     if (!el || !isLiveClip) return
 
     // A new Go Live commit clears the old echo before the output has accepted
