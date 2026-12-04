@@ -29,7 +29,11 @@ import {
   listenOutputEvent,
   BROADCAST_EVENTS,
 } from "@/services/broadcast-content-gateway"
-import { ensureVideo, slideVideoSources } from "@/lib/slide-renderer/videos"
+import {
+  clearMediaSource,
+  ensureVideo,
+  slideVideoSources,
+} from "@/lib/slide-renderer/videos"
 import { refreshVideoPlayback } from "../video-playback"
 import type { RenderLoop } from "@/lib/broadcast-output/render-loop"
 import type { OutputRuntime } from "../runtime"
@@ -69,14 +73,8 @@ export function registerSlideListener(
     rt.latestMedia.current = null
     // Leaving verse mode: stop the verse theme's animated-background loop.
     renderLoop.deactivate("themeAnim")
-    if (rt.videoRef.current) {
-      rt.videoRef.current.pause()
-      rt.videoRef.current.src = ""
-    }
-    if (rt.audioRef.current) {
-      rt.audioRef.current.pause()
-      rt.audioRef.current.src = ""
-    }
+    if (rt.videoRef.current) clearMediaSource(rt.videoRef.current)
+    if (rt.audioRef.current) clearMediaSource(rt.audioRef.current)
     cancelAnimationFrame(rt.videoRafRef.current)
     renderLoop.deactivate("slideVideo")
     rt.logDebug("Received broadcast:slide-update", {
@@ -101,12 +99,15 @@ export function registerSlideListener(
         const tracker = createSlideAnimationTracker()
         rt.slideAnimTracker.current = tracker
 
-        const measuringCanvas = document.createElement("canvas")
         // Measure line counts at the live surface width so text-build reveals
-        // match the actual wrapped line count on non-16:9 surfaces.
+        // match the actual wrapped line count on non-16:9 surfaces. The width
+        // is passed to the measurement; the context is only used for
+        // `font` + `measureText`, which don't depend on the canvas size, so a
+        // 1×1 canvas does (not a full-surface bitmap per animated slide).
         const measureSurface = rt.computeSurface()
-        measuringCanvas.width = measureSurface.width
-        measuringCanvas.height = measureSurface.height
+        const measuringCanvas = document.createElement("canvas")
+        measuringCanvas.width = 1
+        measuringCanvas.height = 1
         const mCtx = measuringCanvas.getContext("2d")!
 
         const animInfo = buildAnimatedSlideInfo(

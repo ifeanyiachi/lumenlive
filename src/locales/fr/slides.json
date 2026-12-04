@@ -22,7 +22,17 @@
     "searchPlaceholder": "Search presentations...",
     "noMatches": "No matching presentations",
     "empty": "No presentations yet",
-    "emptyDescription": "Click \"New\" to create your first presentation"
+    "emptyDescription": "Click \"New\" to create your first presentation",
+    "clearSelection": "Effacer la sélection",
+    "deleteTitle": "Supprimer la présentation ?",
+    "deleteDescription": "« {{name}} » sera définitivement supprimée. Cette action est irréversible.",
+    "selected_one": "{{count}} sélectionnée",
+    "selected_other": "{{count}} sélectionnées",
+    "selectAll": "Tout sélectionner",
+    "deleteManyTitle_one": "Supprimer {{count}} présentation ?",
+    "deleteManyTitle_other": "Supprimer {{count}} présentations ?",
+    "deleteManyDescription_one": "Elle sera définitivement supprimée. Cette action est irréversible.",
+    "deleteManyDescription_other": "Elles seront définitivement supprimées. Cette action est irréversible."
   },
   "card": {
     "slideCount_one": "slide",
@@ -364,6 +374,7 @@
     "elementCount_one": "{{count}} element",
     "elementCount_other": "{{count}} elements",
     "replaceWith": "Replace with",
+    "weight": "Weight",
     "sizePercent": "Size %"
   }
 }

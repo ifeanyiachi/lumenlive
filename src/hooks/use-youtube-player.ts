@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, useState } from "react"
 import { nextYouTubeStarted } from "@/lib/live-output/youtube-cover"
+import { settleSeekPosition, type PendingSeek } from "@/lib/youtube-seek"
 
 declare global {
   interface Window {
@@ -103,6 +104,7 @@ export interface YouTubePlayerState {
 export function useYouTubePlayer(containerId: string) {
   const playerRef = useRef<YT.Player | null>(null)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const pendingSeekRef = useRef<PendingSeek | null>(null)
   const [state, setState] = useState<YouTubePlayerState>({
     isPlaying: false,
     currentTime: 0,
@@ -121,12 +123,25 @@ export function useYouTubePlayer(containerId: string) {
       const p = playerRef.current
       if (!p) return
       try {
-        setState((prev) => ({
-          ...prev,
-          currentTime: p.getCurrentTime(),
-          duration: p.getDuration(),
-          isPlaying: p.getPlayerState() === 1,
-        }))
+        // Hold a just-issued seek's target until the player's cached time
+        // catches up, or the playhead snaps back to the pre-seek position.
+        const settled = settleSeekPosition(
+          p.getCurrentTime(),
+          pendingSeekRef.current,
+          Date.now()
+        )
+        pendingSeekRef.current = settled.pending
+        const duration = p.getDuration()
+        const isPlaying = p.getPlayerState() === 1
+        // Returning `prev` bails out of the render: a paused or idle player
+        // would otherwise re-render every consumer 4×/s for the whole session.
+        setState((prev) =>
+          prev.currentTime === settled.time &&
+          prev.duration === duration &&
+          prev.isPlaying === isPlaying
+            ? prev
+            : { ...prev, currentTime: settled.time, duration, isPlaying }
+        )
       } catch {
         // player may be destroyed
       }
@@ -150,6 +165,7 @@ export function useYouTubePlayer(containerId: string) {
         playerRef.current = null
         stopPolling()
       }
+      pendingSeekRef.current = null
 
       const el = document.getElementById(containerId)
       if (!el) return
@@ -212,10 +228,16 @@ export function useYouTubePlayer(containerId: string) {
     if (p.getPlayerState() === 1) p.pauseVideo()
     else p.playVideo()
   }, [])
-  const seekTo = useCallback(
-    (seconds: number) => playerRef.current?.seekTo(seconds, true),
-    []
-  )
+  // `allowSeekAhead` false while dragging a scrubber (seek within what's
+  // buffered, no new server request per step), true on release — YouTube's
+  // recommended pattern. The reported position jumps to the target at once.
+  const seekTo = useCallback((seconds: number, allowSeekAhead = true) => {
+    const p = playerRef.current
+    if (!p) return
+    p.seekTo(seconds, allowSeekAhead)
+    pendingSeekRef.current = { target: seconds, at: Date.now() }
+    setState((prev) => ({ ...prev, currentTime: seconds }))
+  }, [])
   const setVolume = useCallback((vol: number) => {
     playerRef.current?.setVolume(vol)
     setState((prev) => ({ ...prev, volume: vol }))

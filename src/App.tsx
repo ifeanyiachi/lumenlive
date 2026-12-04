@@ -36,7 +36,14 @@ export function App() {
   return <ActiveApp />
 }
 
-function ActiveApp() {
+/**
+ * The app-wide sync hooks, isolated in a leaf that renders nothing. Several of
+ * them subscribe to fast-changing store slices (e.g. `useStageSources` reads
+ * every schedule); hosting them in `ActiveApp` re-rendered the whole dashboard
+ * on each schedule edit or navigation step. Here a store change re-runs only
+ * this null-rendering component.
+ */
+function AppSync() {
   useRemoteControl()
   useDetectionContextSync()
   useStageSources()
@@ -45,6 +52,10 @@ function ActiveApp() {
   useGlobalShortcuts()
   useBlockReload()
   useTakeBlockedPrompt()
+  return null
+}
+
+function ActiveApp() {
   return (
     <>
       {/* Isolate each region so a render error in one can't unmount the
@@ -72,6 +83,9 @@ function ActiveApp() {
       </ErrorBoundary>
       <DragGhost />
       <Toaster position="bottom-right" />
+      {/* Last, so its effects still run after every region's — the order they
+          had when these hooks lived in this (parent) component. */}
+      <AppSync />
     </>
   )
 }

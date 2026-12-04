@@ -6,10 +6,11 @@ import {
   VIDEO_EXTENSIONS,
   AUDIO_EXTENSIONS,
   isTauri,
-  pathsToAssets,
   filesToAssets,
 } from "@/lib/media-import"
 import type { MediaAsset } from "@/types/media"
+import { pathsToAssets } from "@/services/media-import-service"
+import { useSettingsStore } from "@/stores/settings-store"
 
 /** `<input accept=…>`-friendly list of every supported media extension. */
 export const MEDIA_ACCEPT = ALL_EXTENSIONS.map((e) => `.${e}`).join(",")
@@ -48,7 +49,11 @@ async function importViaTauri(): Promise<MediaAsset[]> {
 
   const { onProgress, done } = progressReporter(paths.length)
   try {
-    return await pathsToAssets(paths, onProgress)
+    return await pathsToAssets(
+      paths,
+      useSettingsStore.getState().mediaImportMode,
+      onProgress
+    )
   } finally {
     done()
   }

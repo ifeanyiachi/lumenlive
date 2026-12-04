@@ -363,12 +363,24 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null
 let pendingSave: Promise<void> = Promise.resolve()
 const SAVE_DEBOUNCE_MS = 500
 
+/** The values last written successfully (null: never). */
+let lastSavedSongs: SongState["songs"] | null = null
+let lastSavedUsage: SongState["songUsage"] | null = null
+
+/**
+ * Save the song library. Each key is sent only when its value changed since
+ * the last successful save: logging a song's use (every time one goes live)
+ * used to re-serialize and ship the entire song library too.
+ */
 async function persistSongState(state: SongState): Promise<void> {
   try {
     const store = await getSongStore()
-    await store.set("songs", state.songs)
-    await store.set("songUsage", state.songUsage)
+    const { songs, songUsage } = state
+    if (songs !== lastSavedSongs) await store.set("songs", songs)
+    if (songUsage !== lastSavedUsage) await store.set("songUsage", songUsage)
     await store.save()
+    lastSavedSongs = songs
+    lastSavedUsage = songUsage
   } catch {
     console.warn("[song] Failed to persist song library")
   }

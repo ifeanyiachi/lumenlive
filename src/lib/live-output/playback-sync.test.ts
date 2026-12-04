@@ -7,6 +7,7 @@ import {
   followMediaClock,
   followYouTubeClock,
   projectPosition,
+  sampleYouTubeClock,
   snapMediaClock,
   snapYouTubeClock,
   type FollowableMedia,
@@ -252,6 +253,33 @@ describe("snapYouTubeClock", () => {
     expect(last).toBe(1500)
     snapYouTubeClock(player, { position: 7, playing: false, sentAt: 0 }, 0)
     expect(calls.slice(2)).toEqual(["seek:7", "pause"])
+  })
+})
+
+describe("sampleYouTubeClock", () => {
+  it("stamps the sample and treats buffering as playing", () => {
+    expect(sampleYouTubeClock(42, 1, 900)).toEqual({
+      position: 42,
+      playing: true,
+      sentAt: 900,
+    })
+    expect(sampleYouTubeClock(42, 3, 900).playing).toBe(true)
+    expect(sampleYouTubeClock(42, 2, 900).playing).toBe(false)
+    expect(sampleYouTubeClock(42, -1, 900).playing).toBe(false)
+  })
+
+  it("snaps a follower to exactly the sampled position", () => {
+    const calls: string[] = []
+    const player: SnappableYouTube = {
+      getCurrentTime: () => 0,
+      getPlayerState: () => 2,
+      seekTo: (s) => void calls.push(`seek:${s}`),
+      playVideo: () => void calls.push("play"),
+      pauseVideo: () => void calls.push("pause"),
+    }
+    const now = 5000
+    snapYouTubeClock(player, sampleYouTubeClock(30, 2, now), now)
+    expect(calls).toEqual(["seek:30", "pause"])
   })
 })
 

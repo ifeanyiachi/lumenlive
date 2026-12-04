@@ -1,5 +1,4 @@
 import { useState, useMemo, useCallback, useRef } from "react"
-import { safeFileSrc } from "@/lib/media/safe-file-src"
 import {
   Dialog,
   DialogContent,
@@ -10,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { MediaTileImage } from "@/components/media/media-tile-image"
 import { cn } from "@/lib/utils"
 import { useMediaStore } from "@/stores/media-store"
 import { sortByRecency } from "@/lib/media/ordering"
@@ -32,7 +32,6 @@ import {
   HardDriveIcon,
   SearchIcon,
   MusicIcon,
-  PlayIcon,
   UploadIcon,
 } from "lucide-react"
 import type { MediaAsset, MediaType } from "@/types/media"
@@ -313,31 +312,11 @@ function PickerCard({
   onSelect: (e: React.MouseEvent) => void
   onDoubleClick: () => void
 }) {
-  const [videoPreviewFailed, setVideoPreviewFailed] = useState(false)
   const dragSource = useDragSource()
   const dragHandlers = dragSource(() => ({
     payload: { kind: "media" as const, assets: [asset] },
     label: asset.name,
   }))
-
-  const thumbSrc = useMemo(() => {
-    if (asset.thumbnailDataUrl) return asset.thumbnailDataUrl
-    if (asset.type === "image") {
-      try {
-        return safeFileSrc(asset.filePath)
-      } catch {
-        return null
-      }
-    }
-    return null
-  }, [asset.thumbnailDataUrl, asset.type, asset.filePath])
-
-  // Match the media panel and quick-add cards: videos use their local asset URL
-  // directly and seek to an early frame so the picker shows real content.
-  const videoSrc = useMemo(() => {
-    if (asset.type !== "video") return null
-    return safeFileSrc(asset.filePath)
-  }, [asset.type, asset.filePath])
 
   return (
     <button
@@ -353,44 +332,7 @@ function PickerCard({
       )}
     >
       <div className="relative aspect-video w-full overflow-hidden bg-muted">
-        {thumbSrc ? (
-          <img
-            src={thumbSrc}
-            alt={asset.name}
-            className="size-full object-cover"
-          />
-        ) : videoSrc && !videoPreviewFailed ? (
-          <>
-            <video
-              src={videoSrc}
-              aria-label={asset.name}
-              className="size-full object-cover"
-              muted
-              playsInline
-              preload="auto"
-              onError={() => setVideoPreviewFailed(true)}
-              onLoadedMetadata={(event) => {
-                const video = event.currentTarget
-                if (Number.isFinite(video.duration) && video.duration > 0) {
-                  video.currentTime = Math.min(1, video.duration * 0.1)
-                }
-              }}
-            />
-            <span className="absolute top-1 right-1 flex size-4 items-center justify-center rounded-full bg-sunken/60 text-foreground shadow-sm">
-              <PlayIcon className="ml-px size-2 fill-current" />
-            </span>
-          </>
-        ) : (
-          <div className="flex size-full items-center justify-center">
-            {asset.type === "video" ? (
-              <FilmIcon className="size-6 text-muted-foreground/40" />
-            ) : asset.type === "audio" ? (
-              <MusicIcon className="size-6 text-muted-foreground/40" />
-            ) : (
-              <ImageIcon className="size-6 text-muted-foreground/40" />
-            )}
-          </div>
-        )}
+        <MediaTileImage asset={asset} iconClassName="size-6" badgeSize="sm" />
       </div>
       <div className="px-1.5 py-1">
         <span className="line-clamp-1 text-[0.625rem] text-foreground">

@@ -1,29 +1,14 @@
-import {
-  useState,
-  useRef,
-  useEffect,
-  useCallback,
-  useMemo,
-  Fragment,
-} from "react"
+import { useState, useRef, useEffect, useCallback, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 import {
-  TrashIcon,
-  PlayIcon,
-  SettingsIcon,
-  PencilIcon,
   SkipBackIcon,
   SkipForwardIcon,
-  GripVerticalIcon,
-  ChevronRightIcon,
   ListIcon,
   LayoutGridIcon,
   ImageIcon as LucideImageIcon,
   LocateIcon,
-  LayersIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { useScheduleStore } from "@/stores/schedule-store"
@@ -42,16 +27,28 @@ import { useDropZone, useDragStore, type DragKind } from "@/stores/drag-store"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import {
-  TYPE_ICONS,
   getTypeLabels,
   getQuickActions,
   type QuickAction,
 } from "@/components/schedule/schedule-utils"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
-import { SlideStrip } from "@/components/schedule/slide-strip"
-import { ScheduleItemThumbnail } from "@/components/schedule/schedule-item-thumbnail"
-import { ItemPresence } from "@/components/collab/item-presence"
-import { MediaSyncBadge } from "@/components/collab/media-sync-badge"
+import {
+  ScheduleGridCell,
+  ScheduleListRow,
+  type ScheduleRowActions,
+  type ScheduleRowProps,
+} from "@/components/schedule/tabs/schedule-rows"
+import { insertIndexAt, rowIndexAt, type RowBox } from "@/lib/schedule-hit-test"
+import {
+  NO_EXPANDED_ROWS,
+  createItemMemo,
+  followActiveItem,
+  isRowExpanded,
+  resolveRowDeck,
+  toggleRowExpanded,
+  type ExpandedRows,
+  type RowDeck,
+} from "@/lib/schedule-row-deck"
 import { handleScheduleDrop } from "@/lib/schedule-drop"
 import { useBroadcastStore } from "@/stores/broadcast-store"
 import { findOutput } from "@/lib/broadcast/output-selectors"
@@ -63,20 +60,15 @@ import { collectionVerseToVerse } from "@/lib/search/scripture-collection"
 import type {
   ScheduleItem,
   ScriptureScheduleItem,
-  SlideScheduleItem,
   SongScheduleItem,
   LexiconScheduleItem,
 } from "@/types/schedule"
 import type { Presentation, Slide } from "@/types/slide"
 import type { VerseRenderData } from "@/types/broadcast"
 
-/**
- * The multi-slide deck a schedule row expands into, normalized across the three
- * deck-bearing kinds (grouped slide, song, scripture collection). `verses[i]` is
- * the live scripture payload for `slides[i]` when the deck is a scripture
- * collection (style-only slides render nothing without it); absent otherwise.
- */
-type RowDeck = { slides: Slide[]; verses?: (VerseRenderData | undefined)[] }
+/** Per-item preview-deck memos (see `createItemMemo`). */
+const songDeckMemo = createItemMemo<Presentation | null>()
+const scriptureDeckMemo = createItemMemo<RowDeck | null>()
 
 export function ScheduleAllTab({
   onEditProperties,
@@ -113,7 +105,7 @@ export function ScheduleAllTab({
   )
   const [editingName, setEditingName] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
+  const [expanded, setExpanded] = useState<ExpandedRows>(NO_EXPANDED_ROWS)
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null)
   const dragIndexRef = useRef<number | null>(null)
@@ -159,26 +151,35 @@ export function ScheduleAllTab({
       const si = item as SongScheduleItem
       const song = songById.get(si.songId)
       if (!song) continue
-      const arrangement =
-        (si.arrangementId
-          ? song.arrangements.find((a) => a.id === si.arrangementId)
-          : undefined) ??
-        song.arrangements.find((a) => a.isDefault) ??
-        song.arrangements[0]
-      if (!arrangement) continue
-      const base = resolveSongSlideOptions(songSlideDefaults, song.slideOptions)
-      const options = si.themeId ? { ...base, themeId: si.themeId } : base
-      m.set(
-        item.id,
-        generateSlidesFromSong(
-          song,
-          arrangement,
-          options,
-          undefined,
-          undefined,
-          customThemes
-        )
+      // Regenerate only when this item, its song, or the defaults/themes
+      // changed — not on every edit elsewhere in the schedule.
+      const deck = songDeckMemo(
+        si,
+        [song, songSlideDefaults, customThemes],
+        () => {
+          const arrangement =
+            (si.arrangementId
+              ? song.arrangements.find((a) => a.id === si.arrangementId)
+              : undefined) ??
+            song.arrangements.find((a) => a.isDefault) ??
+            song.arrangements[0]
+          if (!arrangement) return null
+          const base = resolveSongSlideOptions(
+            songSlideDefaults,
+            song.slideOptions
+          )
+          const options = si.themeId ? { ...base, themeId: si.themeId } : base
+          return generateSlidesFromSong(
+            song,
+            arrangement,
+            options,
+            undefined,
+            undefined,
+            customThemes
+          )
+        }
       )
+      if (deck) m.set(item.id, deck)
     }
     return m
   }, [activeSchedule?.items, songs, songSlideDefaults, customThemes])
@@ -192,15 +193,16 @@ export function ScheduleAllTab({
   const scriptureDeckByItemId = useMemo(() => {
     const m = new Map<string, RowDeck>()
     const items = activeSchedule?.items ?? []
-    const themes = buildThemeRegistry(customThemes)
-    for (const item of items) {
-      if (item.type !== "scripture") continue
+    // Built only if some collection deck actually needs (re)building.
+    let themes: ReturnType<typeof buildThemeRegistry> | undefined
+    const buildDeck = (item: ScheduleItem): RowDeck | null => {
       const si = item as ScriptureScheduleItem
-      if (!si.groupCollection || !si.collectionVerses?.length) continue
+      if (!si.groupCollection || !si.collectionVerses?.length) return null
+      themes ??= buildThemeRegistry(customThemes)
       const theme =
         resolveScriptureTheme(si.themeId ?? mainThemeId, themes) ??
         themes.find((t) => t.type === "scripture")
-      if (!theme) continue
+      if (!theme) return null
       const abbr = si.cachedReference.match(/\(([^)]+)\)/)?.[1] ?? "KJV"
       // One slide per verse, in canonical order — each applying that verse's own
       // item-scoped styled edit (cv.segment), never a global store.
@@ -223,69 +225,92 @@ export function ScheduleAllTab({
         slides.push(presented.slide)
         payloads.push(presented.scriptureContent)
       })
-      m.set(item.id, { slides, verses: payloads })
+      return { slides, verses: payloads }
+    }
+    for (const item of items) {
+      if (item.type !== "scripture") continue
+      const deck = scriptureDeckMemo(item, [customThemes, mainThemeId], () =>
+        buildDeck(item)
+      )
+      if (deck) m.set(item.id, deck)
     }
     return m
   }, [activeSchedule?.items, customThemes, mainThemeId])
 
-  const toggleExpanded = useCallback((itemId: string) => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(itemId)) next.delete(itemId)
-      else next.add(itemId)
-      return next
-    })
-  }, [])
-
-  // Normalize a schedule item to its expandable deck (grouped slide, song, or
-  // scripture collection) and the slide index the item starts at. Shared by both
-  // the list and grid views so each shows the same expand chevron / slide strip.
-  const getRowDeck = useCallback(
-    (
-      item: ScheduleItem
-    ): { deck: RowDeck | undefined; baseSlideIndex: number } => {
-      const isSlide = item.type === "slide"
-      const slidePres = isSlide
-        ? presById.get((item as SlideScheduleItem).presentationId)
-        : undefined
-      const isGroupSlide =
-        isSlide && (item as SlideScheduleItem).groupSlides !== false
-      const deck: RowDeck | undefined =
-        item.type === "song"
-          ? (() => {
-              const p = songDeckByItemId.get(item.id)
-              return p ? { slides: p.slides } : undefined
-            })()
-          : isGroupSlide
-            ? slidePres
-              ? { slides: slidePres.slides }
-              : undefined
-            : item.type === "scripture"
-              ? scriptureDeckByItemId.get(item.id)
-              : undefined
-      const baseSlideIndex = isSlide
-        ? (item as SlideScheduleItem).slideIndex
-        : 0
-      return { deck, baseSlideIndex }
-    },
-    [presById, songDeckByItemId, scriptureDeckByItemId]
-  )
-
-  // Auto-expand the active item when it becomes active, if it's a slide.
+  // Auto-expand the active item when it becomes active, if it's a slide, and
+  // collapse the previous auto-expansion (manual expansions stay open).
   // Adjusted during render (rather than in an effect) to avoid cascading renders.
   const [prevActiveItemIndex, setPrevActiveItemIndex] =
     useState(activeItemIndex)
   if (prevActiveItemIndex !== activeItemIndex) {
     setPrevActiveItemIndex(activeItemIndex)
-    if (activeItemIndex !== null && activeSchedule) {
-      const item = activeSchedule.items[activeItemIndex]
-      if (item?.type === "slide") {
-        setExpandedIds((prev) =>
-          prev.has(item.id) ? prev : new Set(prev).add(item.id)
-        )
-      }
-    }
+    const activeItem =
+      activeItemIndex !== null
+        ? activeSchedule?.items[activeItemIndex]
+        : undefined
+    setExpanded((prev) => followActiveItem(prev, activeItem))
   }
+
+  // Drag hit-testing works on a snapshot of the row boxes taken when a drag
+  // starts (or enters the list), not on a full-list layout read per pointer
+  // move. Boxes are relative to the list's top, so a scroll mid-drag is
+  // absorbed by re-reading just the list's own position (see `listY`).
+  const rowBoxesRef = useRef<RowBox[] | null>(null)
+  const externalBoxesRef = useRef<RowBox[] | null>(null)
+  const measureRows = useCallback((): RowBox[] => {
+    const list = listRef.current
+    if (!list) return []
+    const base = list.getBoundingClientRect().top
+    return Array.from(
+      list.querySelectorAll<HTMLElement>("[data-schedule-idx]"),
+      (el) => {
+        const r = el.getBoundingClientRect()
+        return {
+          index: Number(el.dataset.scheduleIdx),
+          top: r.top - base,
+          bottom: r.bottom - base,
+        }
+      }
+    )
+  }, [])
+  const listY = useCallback(
+    (clientY: number) =>
+      clientY - (listRef.current?.getBoundingClientRect().top ?? 0),
+    []
+  )
+
+  // Row handlers, identity-stable so the memoized rows hold. The edit
+  // callbacks come from the parent as fresh closures each render, so they are
+  // read through a ref (updated after commit) instead of being dependencies.
+  const editCallbacksRef = useRef({
+    onEditProperties,
+    onEditScripture,
+    onEditLexicon,
+  })
+  useEffect(() => {
+    editCallbacksRef.current = {
+      onEditProperties,
+      onEditScripture,
+      onEditLexicon,
+    }
+  })
+  const rowActions = useMemo<ScheduleRowActions>(
+    () => ({
+      startDrag: (e, index) => {
+        const target = e.currentTarget as HTMLElement
+        target.setPointerCapture(e.pointerId)
+        dragIndexRef.current = index
+        rowBoxesRef.current = measureRows()
+        setDraggingIndex(index)
+      },
+      toggleExpanded: (itemId) =>
+        setExpanded((prev) => toggleRowExpanded(prev, itemId)),
+      editProperties: (item) => editCallbacksRef.current.onEditProperties(item),
+      editScripture: (item) => editCallbacksRef.current.onEditScripture(item),
+      editLexicon: (item) => editCallbacksRef.current.onEditLexicon(item),
+    }),
+    [measureRows]
+  )
 
   const scrollToActiveItem = useCallback(() => {
     if (activeItemIndex === null || !activeSchedule) return
@@ -368,30 +393,12 @@ export function ScheduleAllTab({
     onStageNewItem(item)
   }
 
-  const handlePointerDown = (e: React.PointerEvent, index: number) => {
-    const target = e.currentTarget as HTMLElement
-    target.setPointerCapture(e.pointerId)
-    dragIndexRef.current = index
-    setDraggingIndex(index)
-  }
-
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (dragIndexRef.current === null || !listRef.current) return
-    const items = listRef.current.querySelectorAll<HTMLElement>(
-      "[data-schedule-idx]"
-    )
-    for (const item of items) {
-      const rect = item.getBoundingClientRect()
-      if (e.clientY >= rect.top && e.clientY < rect.bottom) {
-        const idx = Number(item.dataset.scheduleIdx)
-        if (idx !== dragIndexRef.current) {
-          setDragOverIndex(idx)
-        } else {
-          setDragOverIndex(null)
-        }
-        return
-      }
-    }
+    const boxes = rowBoxesRef.current
+    if (dragIndexRef.current === null || !boxes) return
+    const idx = rowIndexAt(boxes, listY(e.clientY))
+    if (idx === null) return
+    setDragOverIndex(idx !== dragIndexRef.current ? idx : null)
   }
 
   const handlePointerUp = () => {
@@ -405,26 +412,10 @@ export function ScheduleAllTab({
       store.reorderItem(activeScheduleId, from, dragOverIndex)
     }
     dragIndexRef.current = null
+    rowBoxesRef.current = null
     setDraggingIndex(null)
     setDragOverIndex(null)
   }
-
-  // Translate a cursor Y into an insertion index (0..itemCount): the position
-  // before the first row whose vertical midpoint sits below the cursor, or the
-  // end of the list when the cursor is past them all. Mirrors the Y-only
-  // hit-testing used by internal reordering (works in list and grid views).
-  const computeInsertIndex = useCallback((clientY: number): number => {
-    const container = listRef.current
-    if (!container) return 0
-    const rows = container.querySelectorAll<HTMLElement>("[data-schedule-idx]")
-    for (const row of rows) {
-      const rect = row.getBoundingClientRect()
-      if (clientY < rect.top + rect.height / 2) {
-        return Number(row.dataset.scheduleIdx)
-      }
-    }
-    return rows.length
-  }, [])
 
   // While a quick-add drag hovers the list, track the insertion index so the
   // indicator line follows the cursor. Subscribing imperatively (not via a
@@ -448,14 +439,17 @@ export function ScheduleAllTab({
         state.y <= rect.bottom
       if (!inZone) {
         externalDropIndexRef.current = null
+        externalBoxesRef.current = null
         setExternalDropIndex((prev) => (prev === null ? prev : null))
         return
       }
-      const idx = computeInsertIndex(state.y)
+      // Measure once when the drag enters the list, then binary-search.
+      externalBoxesRef.current ??= measureRows()
+      const idx = insertIndexAt(externalBoxesRef.current, listY(state.y))
       externalDropIndexRef.current = idx
       setExternalDropIndex((prev) => (prev === idx ? prev : idx))
     })
-  }, [ACCEPTED_KINDS, computeInsertIndex])
+  }, [ACCEPTED_KINDS, measureRows, listY])
 
   const dragOver = useDropZone(dropZoneRef, {
     accepts: ACCEPTED_KINDS,
@@ -469,6 +463,35 @@ export function ScheduleAllTab({
   // Total row count, used to render the trailing indicator when a quick-add
   // drag targets the end of the list (insertion index === itemCount).
   const itemCount = activeSchedule?.items.length ?? 0
+
+  // Per-row props: primitives plus identity-stable objects, so only rows whose
+  // state actually changed re-render (see `schedule-rows.tsx`).
+  const rowProps = (item: ScheduleItem, index: number): ScheduleRowProps => {
+    const { deck, baseSlideIndex } = resolveRowDeck(
+      item,
+      presById,
+      songDeckByItemId,
+      scriptureDeckByItemId
+    )
+    const isActive = activeItemIndex === index
+    return {
+      item,
+      index,
+      scheduleId: activeScheduleId,
+      deck,
+      baseSlideIndex,
+      isActive,
+      isSelected: selectedItemId === item.id,
+      isHighlighted: item.id === highlightedId,
+      isExpanded: isRowExpanded(expanded, item.id),
+      activeSlideIndex: isActive ? activeSlideIndex : null,
+      isDragOver: dragOverIndex === index,
+      isDragging: draggingIndex === index,
+      dropBefore: externalDropIndex === index,
+      dropAfter: externalDropIndex === itemCount && index === itemCount - 1,
+      actions: rowActions,
+    }
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -578,227 +601,9 @@ export function ScheduleAllTab({
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
             >
-              {activeSchedule?.items.map((item, index) => {
-                // The multi-slide deck this row expands into: a grouped slide
-                // presentation, a song's generated deck, or a scripture
-                // collection's deck. All step the same way, so the expand/badge/
-                // strip UI below is shared with the grid view.
-                const { deck, baseSlideIndex } = getRowDeck(item)
-                const hasMultipleSlides = !!deck && deck.slides.length > 1
-                const isExpanded = expandedIds.has(item.id)
-
-                // Dynamic label truncation: when the slide-count badge is shown
-                // (active multi-slide item), cut the label further so the badge
-                // and the trailing action icons always have room.
-                const showsBadge =
-                  activeItemIndex === index && hasMultipleSlides
-                const labelMaxChars = showsBadge ? 18 : 25
-                const displayLabel =
-                  item.label.length > labelMaxChars
-                    ? `${item.label.slice(0, labelMaxChars)}…`
-                    : item.label
-
-                return (
-                  <div key={item.id} className="min-w-0 overflow-hidden">
-                    <div
-                      data-schedule-idx={index}
-                      data-schedule-item-id={item.id}
-                      aria-current={
-                        activeItemIndex === index ? "step" : undefined
-                      }
-                      className={cn(
-                        "group flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs transition-colors",
-                        item.type === "header" &&
-                          "mt-1 border-b border-border/50 pt-3 pb-2 font-semibold tracking-wider uppercase",
-                        activeItemIndex === index
-                          ? "bg-primary/25 text-foreground ring-2 ring-primary ring-inset"
-                          : selectedItemId === item.id
-                            ? "bg-primary/15 text-foreground ring-1 ring-primary/60 ring-inset"
-                            : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                        dragOverIndex === index &&
-                          "border-t-2 border-t-primary",
-                        // Quick-add drop indicator: a line before this row, or
-                        // after the last row when appending to the end.
-                        externalDropIndex === index &&
-                          "border-t-2 border-t-primary",
-                        externalDropIndex === itemCount &&
-                          index === itemCount - 1 &&
-                          "border-b-2 border-b-primary",
-                        draggingIndex === index && "opacity-40",
-                        item.id === highlightedId &&
-                          "animate-pulse border border-warning/40 bg-warning/15 text-foreground"
-                      )}
-                      onClick={() => {
-                        store.setSelectedItem(item.id)
-                        if (item.type !== "header") void store.goToItem(index)
-                      }}
-                      onDoubleClick={() => {
-                        if (item.type !== "header")
-                          void store.presentLive(index)
-                      }}
-                    >
-                      <span
-                        className="flex touch-none items-center"
-                        onPointerDown={(e) => handlePointerDown(e, index)}
-                      >
-                        <GripVerticalIcon className="size-3 shrink-0 cursor-grab text-muted-foreground/30 opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing" />
-                      </span>
-                      {hasMultipleSlides && (
-                        <button
-                          type="button"
-                          className="shrink-0 text-muted-foreground transition-transform"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            toggleExpanded(item.id)
-                          }}
-                        >
-                          <ChevronRightIcon
-                            className={cn(
-                              "size-3 transition-transform",
-                              isExpanded && "rotate-90"
-                            )}
-                          />
-                        </button>
-                      )}
-                      <span className="shrink-0 text-muted-foreground">
-                        {TYPE_ICONS[item.type]}
-                      </span>
-                      <span
-                        className="min-w-0 shrink truncate"
-                        title={item.label}
-                      >
-                        {displayLabel}
-                      </span>
-
-                      {showsBadge && (
-                        <Badge
-                          variant="outline"
-                          className="shrink-0 px-1 text-[0.5rem] tabular-nums"
-                        >
-                          {(activeSlideIndex ?? baseSlideIndex) + 1} /{" "}
-                          {deck.slides.length}
-                        </Badge>
-                      )}
-
-                      <div className="ml-auto flex shrink-0 items-center gap-1">
-                        {item.type === "media" && (
-                          <MediaSyncBadge mediaAssetId={item.mediaAssetId} />
-                        )}
-                        <ItemPresence
-                          scheduleId={activeScheduleId}
-                          itemId={item.id}
-                        />
-                        {item.type !== "header" && (
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="size-6"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void store.presentLive(index)
-                            }}
-                            title={t("all.sendToLive")}
-                          >
-                            <PlayIcon className="size-3" />
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          className="size-6"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            if (!activeScheduleId) return
-                            if (hasMultipleSlides) {
-                              if (
-                                !window.confirm(
-                                  `Remove "${item.label}" (${deck!.slides.length} slides) from schedule?`
-                                )
-                              )
-                                return
-                            }
-                            store.removeItem(activeScheduleId, item.id)
-                            toast(t("toast.itemRemoved"))
-                          }}
-                          title={t("actions.remove")}
-                        >
-                          <TrashIcon className="size-3" />
-                        </Button>
-                        {item.type === "scripture" ? (
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="size-6"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              onEditScripture(item as ScriptureScheduleItem)
-                            }}
-                            title={t("all.editVerses")}
-                          >
-                            <PencilIcon className="size-3" />
-                          </Button>
-                        ) : item.type === "lexicon" ? (
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="size-6"
-                            disabled={!(item as LexiconScheduleItem).cardData}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              onEditLexicon(item as LexiconScheduleItem)
-                            }}
-                            title={
-                              (item as LexiconScheduleItem).cardData
-                                ? t("all.formatLexicalSummary")
-                                : t("all.lexicalSummaryLegacy")
-                            }
-                          >
-                            <PencilIcon className="size-3" />
-                          </Button>
-                        ) : (
-                          item.type !== "header" && (
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className="size-6"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onEditProperties(item)
-                              }}
-                              title={t("actions.editProperties")}
-                            >
-                              <SettingsIcon className="size-3" />
-                            </Button>
-                          )
-                        )}
-                      </div>
-                    </div>
-                    {isExpanded && hasMultipleSlides && deck && (
-                      <SlideStrip
-                        slides={deck.slides}
-                        verses={deck.verses}
-                        activeIndex={
-                          activeItemIndex === index
-                            ? (activeSlideIndex ?? baseSlideIndex)
-                            : -1
-                        }
-                        onSlideClick={(slideIdx) => {
-                          if (activeItemIndex !== index) {
-                            void store.goToItem(index)
-                          }
-                          useScheduleStore.setState({
-                            activeSlideIndex: slideIdx,
-                          })
-                          void store.presentItem(item)
-                        }}
-                        onSlideDoubleClick={(slideIdx) =>
-                          void store.presentItemSlideLive(index, slideIdx)
-                        }
-                      />
-                    )}
-                  </div>
-                )
-              })}
+              {activeSchedule?.items.map((item, index) => (
+                <ScheduleListRow key={item.id} {...rowProps(item, index)} />
+              ))}
             </div>
           ) : (
             <div
@@ -807,218 +612,9 @@ export function ScheduleAllTab({
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
             >
-              {activeSchedule?.items.map((item, index) => {
-                // Same deck normalization as the list view, so a deck-bearing
-                // cell shows the expand chevron and drops down into a full-width
-                // slide strip.
-                const { deck, baseSlideIndex } = getRowDeck(item)
-                const hasMultipleSlides = !!deck && deck.slides.length > 1
-                const isExpanded = expandedIds.has(item.id)
-                return (
-                  <Fragment key={item.id}>
-                    <div
-                      data-schedule-idx={index}
-                      data-schedule-item-id={item.id}
-                      aria-current={
-                        activeItemIndex === index ? "step" : undefined
-                      }
-                      className={cn(
-                        "group flex cursor-pointer flex-col overflow-hidden rounded-lg border transition-colors",
-                        activeItemIndex === index
-                          ? "border-primary bg-primary/25 ring-2 ring-primary ring-inset"
-                          : selectedItemId === item.id
-                            ? "border-primary/60 bg-primary/15 ring-1 ring-primary/60 ring-inset"
-                            : "border-border hover:border-primary/50",
-                        dragOverIndex === index && "border-2 border-primary",
-                        // Quick-add drop indicator: a line before this cell, or
-                        // after the last cell when appending to the end.
-                        externalDropIndex === index &&
-                          "border-t-2 border-t-primary",
-                        externalDropIndex === itemCount &&
-                          index === itemCount - 1 &&
-                          "border-b-2 border-b-primary",
-                        draggingIndex === index && "opacity-40",
-                        item.id === highlightedId &&
-                          "animate-pulse border-warning/40 bg-warning/15"
-                      )}
-                      onClick={() => {
-                        store.setSelectedItem(item.id)
-                        if (item.type !== "header") void store.goToItem(index)
-                      }}
-                      onDoubleClick={() => {
-                        if (item.type !== "header")
-                          void store.presentLive(index)
-                      }}
-                    >
-                      <div className="relative">
-                        <span
-                          className="absolute top-1 left-1 z-10 flex touch-none items-center rounded bg-sunken/40 p-0.5 opacity-0 transition-opacity group-hover:opacity-100"
-                          onPointerDown={(e) => {
-                            e.stopPropagation()
-                            handlePointerDown(e, index)
-                          }}
-                        >
-                          <GripVerticalIcon className="size-3 cursor-grab text-foreground active:cursor-grabbing" />
-                        </span>
-                        <ScheduleItemThumbnail item={item} />
-                        {hasMultipleSlides && deck && (
-                          <span
-                            className="absolute top-1 right-1 z-10 flex items-center gap-1 rounded-md bg-primary px-1.5 py-0.5 text-[0.65rem] font-semibold text-primary-foreground tabular-nums shadow-md ring-1 ring-sunken/10"
-                            title={`${deck.slides.length} slides`}
-                          >
-                            <LayersIcon className="size-3" />
-                            {deck.slides.length}
-                          </span>
-                        )}
-                        <div className="absolute right-1 bottom-1 z-10 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                          {item.type !== "header" && (
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className="size-6 rounded bg-sunken/40 text-foreground hover:bg-sunken/60"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                void store.presentLive(index)
-                              }}
-                              title={t("all.sendToLive")}
-                            >
-                              <PlayIcon className="size-3" />
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="size-6 rounded bg-sunken/40 text-foreground hover:bg-sunken/60"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              if (!activeScheduleId) return
-                              store.removeItem(activeScheduleId, item.id)
-                              toast(t("toast.itemRemoved"))
-                            }}
-                            title={t("actions.remove")}
-                          >
-                            <TrashIcon className="size-3" />
-                          </Button>
-                          {item.type === "scripture" ? (
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className="size-6 rounded bg-sunken/40 text-foreground hover:bg-sunken/60"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onEditScripture(item as ScriptureScheduleItem)
-                              }}
-                              title={t("all.editVerses")}
-                            >
-                              <PencilIcon className="size-3" />
-                            </Button>
-                          ) : item.type === "lexicon" ? (
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className="size-6 rounded bg-sunken/40 text-foreground hover:bg-sunken/60"
-                              disabled={!(item as LexiconScheduleItem).cardData}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onEditLexicon(item as LexiconScheduleItem)
-                              }}
-                              title={
-                                (item as LexiconScheduleItem).cardData
-                                  ? t("all.formatLexicalSummary")
-                                  : t("all.lexicalSummaryLegacy")
-                              }
-                            >
-                              <PencilIcon className="size-3" />
-                            </Button>
-                          ) : (
-                            item.type !== "header" && (
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                className="size-6 rounded bg-sunken/40 text-foreground hover:bg-sunken/60"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  onEditProperties(item)
-                                }}
-                                title={t("actions.editProperties")}
-                              >
-                                <SettingsIcon className="size-3" />
-                              </Button>
-                            )
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 px-1.5 py-1">
-                        {hasMultipleSlides && (
-                          <button
-                            type="button"
-                            className="flex shrink-0 items-center gap-0.5 text-[0.625rem] text-muted-foreground hover:text-foreground"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              toggleExpanded(item.id)
-                            }}
-                            title={
-                              isExpanded
-                                ? t("all.collapseSlides")
-                                : t("all.expandSlides")
-                            }
-                          >
-                            {isExpanded ? t("all.collapse") : t("all.expand")}
-                            <ChevronRightIcon
-                              className={cn(
-                                "size-3 transition-transform",
-                                isExpanded && "rotate-90"
-                              )}
-                            />
-                          </button>
-                        )}
-                        <span className="shrink-0 text-muted-foreground">
-                          {TYPE_ICONS[item.type]}
-                        </span>
-                        <span className="min-w-0 truncate text-[0.625rem] text-foreground">
-                          {item.label}
-                        </span>
-                        {item.type === "media" && (
-                          <MediaSyncBadge
-                            mediaAssetId={item.mediaAssetId}
-                            className="ml-auto"
-                          />
-                        )}
-                        <ItemPresence
-                          scheduleId={activeScheduleId}
-                          itemId={item.id}
-                          className="ml-auto"
-                        />
-                      </div>
-                    </div>
-                    {isExpanded && hasMultipleSlides && deck && (
-                      <div className="col-span-full">
-                        <SlideStrip
-                          slides={deck.slides}
-                          verses={deck.verses}
-                          activeIndex={
-                            activeItemIndex === index
-                              ? (activeSlideIndex ?? baseSlideIndex)
-                              : -1
-                          }
-                          onSlideClick={(slideIdx) => {
-                            if (activeItemIndex !== index) {
-                              void store.goToItem(index)
-                            }
-                            useScheduleStore.setState({
-                              activeSlideIndex: slideIdx,
-                            })
-                            void store.presentItem(item)
-                          }}
-                          onSlideDoubleClick={(slideIdx) =>
-                            void store.presentItemSlideLive(index, slideIdx)
-                          }
-                        />
-                      </div>
-                    )}
-                  </Fragment>
-                )
-              })}
+              {activeSchedule?.items.map((item, index) => (
+                <ScheduleGridCell key={item.id} {...rowProps(item, index)} />
+              ))}
             </div>
           )}
 

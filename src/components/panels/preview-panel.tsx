@@ -36,7 +36,8 @@ import {
   snapMediaClock,
 } from "@/lib/live-output/playback-sync"
 import { useMonitorSync } from "@/hooks/use-monitor-sync"
-import { MonitorSyncButton } from "@/components/panels/monitor-sync-button"
+// TEMP media-debug
+import { mediaDebug } from "@/services/yt-debug"
 import { isEditableTarget } from "@/lib/dom/is-editable-target"
 import {
   sortMarkers,
@@ -123,6 +124,17 @@ function MediaPreview({
   // stuttering on normal progress updates.
   useEffect(() => {
     const el = mediaRef.current
+    // TEMP media-debug
+    if (isLiveClip)
+      mediaDebug("PREVIEW", "follow", {
+        hasEl: !!el,
+        echo: mediaTransport
+          ? {
+              playing: mediaTransport.playing,
+              position: mediaTransport.position,
+            }
+          : null,
+      })
     if (!el || !isLiveClip) return
 
     // A new Go Live commit clears the old echo before the output has accepted
@@ -235,7 +247,7 @@ function MediaPreview({
     void el.play().catch(() => {})
   }, [isLiveClip, sendTransport, seekLocal, media.trimStart, media.trimEnd])
 
-  // Sync button (here or in the Live display): snap to the output now. Only
+  // Live display's Sync button: snap this monitor to the output too. Only
   // meaningful while this clip is on air — otherwise the echo is another clip's.
   useMonitorSync(() => {
     const el = mediaRef.current
@@ -356,7 +368,6 @@ function MediaPreview({
         >
           <FlagIcon className="size-3.5" />
         </button>
-        {isLiveClip && <MonitorSyncButton />}
         <input
           type="range"
           min={0}
@@ -671,7 +682,15 @@ export function PreviewPanel() {
       </PanelHeader>
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-sunken p-3 ring-1 ring-preview/20 ring-inset">
         {showWeb ? (
-          <PreviewWebMonitor web={liveWeb} monitorAudio={monitorAudio} />
+          // Keyed like the Live display's monitor: each present remounts with a
+          // fresh player. Reusing the instance across videos kept the old
+          // player's state (isReady) and container, so the new video never
+          // loaded and the on-air follower had nothing to play.
+          <PreviewWebMonitor
+            key={`${liveWeb.videoId ?? liveWeb.url}:${liveWeb.nonce ?? 0}`}
+            web={liveWeb}
+            monitorAudio={monitorAudio}
+          />
         ) : showMedia ? (
           <MediaPreview media={liveMedia} monitorAudio={monitorAudio} />
         ) : showSlide ? (

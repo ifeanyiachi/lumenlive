@@ -1,6 +1,8 @@
 import { useState, useRef, useMemo, useCallback } from "react"
 import { useTranslation } from "react-i18next"
 import { safeFileSrc } from "@/lib/media/safe-file-src"
+import { tileImage } from "@/lib/media/thumbnails"
+import { indexById } from "@/lib/index-by-id"
 import {
   ImageIcon,
   FilmIcon,
@@ -65,17 +67,16 @@ export function MediaProperties({
   const [pickerOpen, setPickerOpen] = useState(false)
 
   const currentAsset = useMemo(
-    () => assets.find((a) => a.id === item.mediaAssetId) ?? null,
+    () => indexById(assets).get(item.mediaAssetId) ?? null,
     [assets, item.mediaAssetId]
   )
 
-  const recentAssets = useMemo(
-    () =>
-      recentAssetIds
-        .map((id) => assets.find((a) => a.id === id))
-        .filter(Boolean) as MediaAsset[],
-    [assets, recentAssetIds]
-  )
+  const recentAssets = useMemo(() => {
+    const byId = indexById(assets)
+    return recentAssetIds
+      .map((id) => byId.get(id))
+      .filter(Boolean) as MediaAsset[]
+  }, [assets, recentAssetIds])
 
   const assignAsset = useCallback(
     (asset: MediaAsset) => {
@@ -267,18 +268,11 @@ export function MediaProperties({
     },
   })
 
-  const currentThumbSrc = useMemo(() => {
-    if (!currentAsset) return null
-    if (currentAsset.thumbnailDataUrl) return currentAsset.thumbnailDataUrl
-    if (currentAsset.type === "image") {
-      try {
-        return safeFileSrc(currentAsset.filePath)
-      } catch {
-        return null
-      }
-    }
-    return null
-  }, [currentAsset])
+  const currentThumbSrc = useMemo(
+    () =>
+      currentAsset ? (tileImage(currentAsset, safeFileSrc)?.src ?? null) : null,
+    [currentAsset]
+  )
 
   const handlePickerSelect = useCallback(
     (asset: MediaAsset) => {
@@ -408,7 +402,9 @@ export function MediaProperties({
               <UploadIcon
                 className={cn(
                   "size-6",
-                  fileDragOver ? "text-success-text" : "text-muted-foreground/50"
+                  fileDragOver
+                    ? "text-success-text"
+                    : "text-muted-foreground/50"
                 )}
               />
               <div className="text-center">
@@ -494,17 +490,10 @@ export function MediaProperties({
 }
 
 function RecentThumb({ asset }: { asset: MediaAsset }) {
-  const thumbSrc = useMemo(() => {
-    if (asset.thumbnailDataUrl) return asset.thumbnailDataUrl
-    if (asset.type === "image") {
-      try {
-        return safeFileSrc(asset.filePath)
-      } catch {
-        return null
-      }
-    }
-    return null
-  }, [asset.thumbnailDataUrl, asset.type, asset.filePath])
+  const thumbSrc = useMemo(
+    () => tileImage(asset, safeFileSrc)?.src ?? null,
+    [asset]
+  )
 
   return (
     <div className="flex flex-col overflow-hidden rounded border border-border">
@@ -513,6 +502,8 @@ function RecentThumb({ asset }: { asset: MediaAsset }) {
           <img
             src={thumbSrc}
             alt={asset.name}
+            loading="lazy"
+            decoding="async"
             className="size-full object-cover"
           />
         ) : (

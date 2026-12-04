@@ -22,7 +22,11 @@ import { SearchSongTab } from "@/components/panels/search-song-tab"
 import { VerseEditModal } from "@/components/verse-edit/verse-edit-modal"
 import { MultiVerseEditModal } from "@/components/verse-edit/multi-verse-edit-modal"
 import { useContextSearch } from "@/hooks/use-context-search"
-import { verseLocationKey, verseReference } from "@/lib/search/verse-keys"
+import {
+  SCHEDULED_KEY_SEPARATOR as KEY_SEP,
+  scheduledVerseKeys,
+  verseReference,
+} from "@/lib/search/verse-keys"
 import { resolveEffectiveVerseId } from "@/lib/search/verse-selection"
 import { TranslationSelect } from "@/components/panels/search/translation-select"
 import { useVerseMultiselect } from "@/hooks/use-verse-multiselect"
@@ -66,6 +70,9 @@ const BOOK_SEARCH_MODES: {
     icon: ListIcon,
   },
 ]
+
+/** Stable empty list, so an absent schedule keeps the key selector memoized. */
+const NO_ITEMS: readonly { type: string }[] = []
 
 export function SearchPanel() {
   const { t } = useTranslation("panels")
@@ -148,24 +155,18 @@ export function SearchPanel() {
   // single-verse scripture items count (a verse inside a larger range is not a
   // duplicate the store would dedupe), and the key is location-based to mirror
   // the row lookup below.
-  const activeSchedule = useScheduleStore((s) =>
-    s.schedules.find((sc) => sc.id === s.activeScheduleId)
+  // Selected as a joined string so this panel re-renders only when the set of
+  // scheduled verses changes — not on every edit to any schedule item.
+  const scheduledKeysJoined = useScheduleStore((s) =>
+    scheduledVerseKeys(
+      s.schedules.find((sc) => sc.id === s.activeScheduleId)?.items ?? NO_ITEMS
+    )
   )
-  const scheduledVerseKeys = useMemo(() => {
-    const keys = new Set<string>()
-    for (const item of activeSchedule?.items ?? []) {
-      if (
-        item.type === "scripture" &&
-        !item.groupCollection &&
-        item.verseStart === item.verseEnd
-      ) {
-        keys.add(
-          verseLocationKey(item.bookNumber, item.chapter, item.verseStart)
-        )
-      }
-    }
-    return keys
-  }, [activeSchedule])
+  const scheduledVerseKeySet = useMemo(
+    () =>
+      new Set(scheduledKeysJoined ? scheduledKeysJoined.split(KEY_SEP) : []),
+    [scheduledKeysJoined]
+  )
 
   const selectedBookNumber = selectedBook?.book_number
 
@@ -535,7 +536,7 @@ export function SearchPanel() {
           lexiconEnabled={lexiconEnabled}
           lexiconOpenId={lexiconOpenId}
           setLexiconOpenId={setLexiconOpenId}
-          scheduledVerseKeys={scheduledVerseKeys}
+          scheduledVerseKeys={scheduledVerseKeySet}
           translation={activeTranslationAbbr}
           onEditVerse={openVerseEditor}
           multiSelected={multiSelected}
@@ -559,7 +560,7 @@ export function SearchPanel() {
           lexiconEnabled={lexiconEnabled}
           lexiconOpenId={lexiconOpenId}
           setLexiconOpenId={setLexiconOpenId}
-          scheduledVerseKeys={scheduledVerseKeys}
+          scheduledVerseKeys={scheduledVerseKeySet}
           translation={activeTranslationAbbr}
           onEditVerse={openVerseEditor}
           onVerseDoubleClick={handleVerseDoubleClick}

@@ -7,6 +7,7 @@
 
 import { refreshVideoPlayback } from "../video-playback"
 import { safeFileSrc } from "@/lib/media/safe-file-src"
+import { clearMediaSource } from "@/lib/slide-renderer/videos"
 import { nativeLoopEnabled } from "@/lib/media/loop-mode"
 import { toFitConfig } from "@/lib/broadcast-output/frame"
 import {
@@ -18,6 +19,8 @@ import type { RenderLoop } from "@/lib/broadcast-output/render-loop"
 import type { OutputRuntime } from "../runtime"
 import type { MediaPlayback } from "../hooks/use-media-playback"
 import { disposeSubscriptions, type EventDisposer } from "./registrar"
+// TEMP media-debug
+import { mediaDebug } from "@/services/yt-debug"
 
 export function registerMediaListeners(
   rt: OutputRuntime,
@@ -32,18 +35,16 @@ export function registerMediaListeners(
       const { filePath, mediaType, name } = event.payload
       const src = safeFileSrc(filePath)
       rt.logDebug("Received broadcast:media-update", { name, mediaType })
+      mediaDebug(`OUTPUT(${rt.outputId})`, "media-update", {
+        filePath,
+        mediaType,
+      }) // TEMP
 
       rt.latestSlide.current = null
       rt.latestMedia.current = null
       rt.layerFilterRef.current = event.payload.layerFilter ?? null
-      if (rt.videoRef.current) {
-        rt.videoRef.current.pause()
-        rt.videoRef.current.src = ""
-      }
-      if (rt.audioRef.current) {
-        rt.audioRef.current.pause()
-        rt.audioRef.current.src = ""
-      }
+      if (rt.videoRef.current) clearMediaSource(rt.videoRef.current)
+      if (rt.audioRef.current) clearMediaSource(rt.audioRef.current)
       cancelAnimationFrame(rt.videoRafRef.current)
       renderLoop.deactivate("slideVideo")
       // The slide's videos stop; the base backdrop's and overlays' keep playing.
@@ -175,6 +176,12 @@ export function registerMediaListeners(
         video.onended = () => {
           handleMediaVideoEnd()
         }
+        // TEMP media-debug
+        video.onerror = () =>
+          mediaDebug(`OUTPUT(${rt.outputId})`, "video error", {
+            src,
+            code: video.error?.code,
+          })
         video.load()
       }
     }
@@ -210,6 +217,18 @@ export function registerMediaListeners(
   const unlistenTransport = listenOutputEvent(
     BROADCAST_EVENTS.mediaTransport,
     (event) => {
+      // TEMP media-debug
+      mediaDebug(
+        `OUTPUT(${rt.outputId})`,
+        `transport ${event.payload.action}`,
+        {
+          position: event.payload.position,
+          activeMode: rt.activeMode.current,
+          kind: rt.mediaKindRef.current,
+          hasVideo: !!rt.videoRef.current,
+          readyState: rt.videoRef.current?.readyState ?? null,
+        }
+      )
       if (rt.activeMode.current !== "media") return
       const kind = rt.mediaKindRef.current
       if (kind !== "video" && kind !== "audio") return
@@ -225,12 +244,17 @@ export function registerMediaListeners(
         void el
           .play()
           .then(() => {
+            mediaDebug(`OUTPUT(${rt.outputId})`, "play() resolved") // TEMP
             // Let the control window start its two local mirrors only after the
             // audience media element has accepted playback.
             emitMediaProgress(true)
             if (isVideo) runMediaVideoLoop()
           })
-          .catch(() => emitMediaProgress(true))
+          .catch((err: unknown) => {
+            // TEMP media-debug
+            mediaDebug(`OUTPUT(${rt.outputId})`, "play() rejected", String(err))
+            emitMediaProgress(true)
+          })
       } else if (action === "pause") {
         el.pause()
         if (isVideo) {

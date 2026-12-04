@@ -24,7 +24,16 @@
   "selectAll": "Select all",
   "delete": "Delete",
   "clearSelection": "Clear selection",
-  "filters": { "all": "All", "images": "Images", "videos": "Videos", "audio": "Audio" },
+  "deleteTitle_one": "Delete {{count}} media item?",
+  "deleteTitle_other": "Delete {{count}} media items?",
+  "deleteDescription_one": "It will be removed from the library and any collections. This can't be undone.",
+  "deleteDescription_other": "They will be removed from the library and any collections. This can't be undone.",
+  "filters": {
+    "all": "All",
+    "images": "Images",
+    "videos": "Videos",
+    "audio": "Audio"
+  },
   "allCollections": "All Collections",
   "manageCollections": "Manage Collections...",
   "searchPlaceholder": "Search media...",
@@ -64,6 +73,11 @@
     "uploadFiles": "Upload Files",
     "select": "Select",
     "selectCount": "Select {{count}}",
-    "labels": { "media": "Media", "video": "Video", "audio": "Audio", "image": "Image" }
+    "labels": {
+      "media": "Media",
+      "video": "Video",
+      "audio": "Audio",
+      "image": "Image"
+    }
   }
 }

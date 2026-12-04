@@ -219,6 +219,24 @@ export function followYouTubeClock(
   return now
 }
 
+/**
+ * A clock sample taken from a local YouTube player, for driving other players
+ * to it (the Live display's Sync uses the Program preview as the reference).
+ * A buffering player counts as playing: it's mid-seek or starting and about to
+ * roll, so its followers should roll too rather than pause.
+ */
+export function sampleYouTubeClock(
+  position: number,
+  playerState: number,
+  now: number
+): ClockSample {
+  return {
+    position,
+    playing: playerState === YT_PLAYING || playerState === YT_BUFFERING,
+    sentAt: now,
+  }
+}
+
 /** A YouTube player the operator's Sync button can drive fully. */
 export interface SnappableYouTube extends FollowableYouTube {
   playVideo(): void

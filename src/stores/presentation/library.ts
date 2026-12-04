@@ -1,14 +1,15 @@
 import type { StateCreator } from "zustand"
 import { createDefaultPresentation } from "@/lib/slide-defaults"
 import * as catalog from "@/lib/presentation/presentation-mutations"
+import * as checks from "@/lib/check-selection"
 import { newId } from "./internals"
 import type { PresentationState } from "./types"
 
 /**
  * The deck library: create / delete / duplicate / rename presentations, the
- * search query and library selection, the read-only getters, and JSON
- * import/export. Owns `presentations`, `searchQuery`, and
- * `selectedPresentationId`. Pure array/JSON transforms are delegated to
+ * search query, library selection and checkbox multi-selection, the read-only
+ * getters, and JSON import/export. Owns `presentations`, `searchQuery`,
+ * `selectedPresentationId`, and `checkedPresentationIds`. Pure array/JSON transforms are delegated to
  * `lib/presentation/presentation-mutations`.
  */
 export type LibrarySlice = Pick<
@@ -16,12 +17,18 @@ export type LibrarySlice = Pick<
   | "presentations"
   | "searchQuery"
   | "selectedPresentationId"
+  | "checkedPresentationIds"
   | "createPresentation"
   | "deletePresentation"
+  | "deletePresentations"
   | "duplicatePresentation"
   | "renamePresentation"
   | "setSearchQuery"
   | "setSelectedPresentation"
+  | "toggleCheckedPresentation"
+  | "checkPresentationRange"
+  | "checkAllPresentations"
+  | "clearCheckedPresentations"
   | "getPresentationById"
   | "getSlide"
   | "exportPresentation"
@@ -38,6 +45,7 @@ export const createLibrarySlice: StateCreator<
   presentations: [],
   searchQuery: "",
   selectedPresentationId: null,
+  checkedPresentationIds: [],
 
   createPresentation: (name) => {
     const p = createDefaultPresentation(name)
@@ -45,16 +53,29 @@ export const createLibrarySlice: StateCreator<
     return p.id
   },
 
-  deletePresentation: (id) =>
-    set((s) => ({
-      presentations: s.presentations.filter((p) => p.id !== id),
-      selectedPresentationId:
-        s.selectedPresentationId === id ? null : s.selectedPresentationId,
-      editingPresentationId:
-        s.editingPresentationId === id ? null : s.editingPresentationId,
-      draftPresentation:
-        s.editingPresentationId === id ? null : s.draftPresentation,
-    })),
+  deletePresentation: (id) => get().deletePresentations([id]),
+
+  deletePresentations: (ids) => {
+    if (ids.length === 0) return
+    const doomed = new Set(ids)
+    set((s) => {
+      const editingDoomed =
+        s.editingPresentationId !== null && doomed.has(s.editingPresentationId)
+      return {
+        presentations: s.presentations.filter((p) => !doomed.has(p.id)),
+        selectedPresentationId:
+          s.selectedPresentationId !== null &&
+          doomed.has(s.selectedPresentationId)
+            ? null
+            : s.selectedPresentationId,
+        checkedPresentationIds: s.checkedPresentationIds.filter(
+          (c) => !doomed.has(c)
+        ),
+        editingPresentationId: editingDoomed ? null : s.editingPresentationId,
+        draftPresentation: editingDoomed ? null : s.draftPresentation,
+      }
+    })
+  },
 
   duplicatePresentation: (id) => {
     const original = get().presentations.find((p) => p.id === id)
@@ -74,6 +95,35 @@ export const createLibrarySlice: StateCreator<
 
   setSelectedPresentation: (selectedPresentationId) =>
     set({ selectedPresentationId }),
+
+  toggleCheckedPresentation: (id) =>
+    set((s) => ({
+      checkedPresentationIds: checks.toggleChecked(
+        s.checkedPresentationIds,
+        id
+      ),
+    })),
+
+  checkPresentationRange: (visibleIds, anchorId, targetId) => {
+    const next = checks.checkRange(
+      get().checkedPresentationIds,
+      visibleIds,
+      anchorId,
+      targetId
+    )
+    if (!next) return
+    set({ checkedPresentationIds: next, selectedPresentationId: targetId })
+  },
+
+  checkAllPresentations: (visibleIds) =>
+    set((s) => ({
+      checkedPresentationIds: checks.checkAll(
+        s.checkedPresentationIds,
+        visibleIds
+      ),
+    })),
+
+  clearCheckedPresentations: () => set({ checkedPresentationIds: [] }),
 
   getPresentationById: (id) => get().presentations.find((p) => p.id === id),
 

@@ -12,6 +12,10 @@ import { resolveVersePages } from "@/lib/broadcast/pagination-commit"
 import { can } from "@/stores/entitlements-store"
 import { useThemesStore } from "@/stores/themes"
 import { toWebContentPayload } from "@/lib/broadcast/web-payload"
+import { isSameLiveVideo, liveCueTarget } from "@/lib/live-output/web-cue"
+import { readPreviewWebClock } from "@/services/preview-web-clock"
+// TEMP media-debug
+import { mediaDebug } from "@/services/yt-debug"
 import type { BroadcastState, BroadcastSource } from "./types"
 import { clearWebOutputs, emitVisibility } from "./internals"
 import { notifyTakeBlocked } from "./take-blocked"
@@ -44,6 +48,7 @@ export type LiveTransportSlice = Pick<
   | "previewPending"
   | "mediaTakeNonce"
   | "monitorSyncNonce"
+  | "liveWebCue"
   | "mediaTransport"
   | "webTransport"
   | "broadcastSource"
@@ -82,6 +87,7 @@ export type LiveTransportSlice = Pick<
   | "sendWebTransport"
   | "setWebTransport"
   | "syncMonitors"
+  | "cueLiveWeb"
   | "nextVersePage"
   | "prevVersePage"
 >
@@ -139,6 +145,14 @@ export const createLiveTransportSlice: StateCreator<
     source?: BroadcastSource
   ) => {
     const hadWeb = get().liveWeb !== null
+    // TEMP media-debug
+    mediaDebug("STORE", "commitMediaLive", {
+      filePath: liveMedia?.filePath,
+      mediaType: liveMedia?.mediaType,
+      isLive: get().isLive,
+      hadWeb,
+      outputs: get().outputs.map((o) => `${o.id}:${o.enabled}`),
+    })
     set({
       ...clearedLiveFields(),
       liveMedia,
@@ -184,6 +198,7 @@ export const createLiveTransportSlice: StateCreator<
     previewPending: false,
     mediaTakeNonce: 0,
     monitorSyncNonce: 0,
+    liveWebCue: null,
     mediaTransport: null,
     webTransport: null,
     broadcastSource: null,
@@ -224,6 +239,20 @@ export const createLiveTransportSlice: StateCreator<
         return feature
       }
       set({ previewPending: false })
+      // Same YouTube video already on air: jump the running players to where
+      // the operator cued it in Program preview. A re-take would reload the
+      // video on the audience screen (black frame + re-buffer).
+      if (isSameLiveVideo(s.previewWeb, s.liveWeb, s.isLive)) {
+        const preview = s.previewWeb!
+        get().cueLiveWeb(
+          liveCueTarget(
+            readPreviewWebClock(preview.videoId),
+            preview,
+            Date.now()
+          )
+        )
+        return null
+      }
       if (s.previewWeb) commitWebLive(s.previewWeb, s.previewSource)
       else if (s.previewMedia) commitMediaLive(s.previewMedia, s.previewSource)
       else if (s.previewSlide) commitSlideLive(s.previewSlide, s.previewSource)
@@ -462,6 +491,7 @@ export const createLiveTransportSlice: StateCreator<
       get().syncBroadcastOutput()
     },
     sendMediaTransport: (action, position) => {
+      mediaDebug("TO-OUTPUT", `send ${action}`, { position }) // TEMP media-debug
       broadcastOutputEvent(get().outputs, BROADCAST_EVENTS.mediaTransport, {
         action,
         position,
@@ -481,6 +511,19 @@ export const createLiveTransportSlice: StateCreator<
     // Local-only: the output is the clock and is never moved by a sync. The
     // monitors snap to its last echo, projected to now (see playback-sync).
     syncMonitors: () => set({ monitorSyncNonce: get().monitorSyncNonce + 1 }),
+    cueLiveWeb: (target) => {
+      const s = get()
+      if (!s.liveWeb) return
+      s.sendWebTransport("seek", { position: target.position })
+      s.sendWebTransport(target.playing ? "play" : "pause")
+      set({
+        liveWebCue: { ...target, nonce: (s.liveWebCue?.nonce ?? 0) + 1 },
+        // The preview's cue has now reached air, so nothing is left to take.
+        ...(isSameLiveVideo(s.previewWeb, s.liveWeb, s.isLive)
+          ? { previewPending: false }
+          : {}),
+      })
+    },
     nextVersePage: () => {
       const s = get()
       if (!s.liveVersePages) return false

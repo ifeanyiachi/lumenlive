@@ -1,11 +1,24 @@
 export type MediaType = "image" | "video" | "audio"
 
+/**
+ * How files enter the library: referenced in place (default) or copied into
+ * the app-managed media-library folder.
+ */
+export type MediaImportMode = "reference" | "copy"
+
 export interface MediaAsset {
   id: string
   name: string
   type: MediaType
   filePath: string
   thumbnailDataUrl?: string
+  /**
+   * Local path of a small cached thumbnail (desktop only), generated in the
+   * background after import. Tiles show this instead of decoding the full
+   * original image or mounting a `<video>`. Persisted; a stale or missing file
+   * is regenerated (see `stores/media-thumbnails.ts`).
+   */
+  thumbnailPath?: string
   width?: number
   height?: number
   duration?: number

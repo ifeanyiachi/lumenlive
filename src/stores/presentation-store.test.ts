@@ -34,6 +34,20 @@ describe("presentation store — deck & slide flow", () => {
     expect(useStore.getState().draftPresentation?.id).toBe(id)
   })
 
+  it("discardDraft clears the closed draft's undo/redo history", async () => {
+    const useStore = await freshStore()
+    const internals = await import("./presentation/internals")
+    const id = useStore.getState().createPresentation("Deck")
+    useStore.getState().startEditing(id)
+    useStore.getState().addElement()
+    const draft = useStore.getState().draftPresentation!
+
+    useStore.getState().discardDraft()
+    expect(useStore.getState().draftPresentation).toBeNull()
+    expect(internals.applyUndo(draft)).toBeNull()
+    expect(internals.applyRedo(draft)).toBeNull()
+  })
+
   it("addSlide selects the new slide; removeSlide guards the last slide", async () => {
     const useStore = await freshStore()
     const id = useStore.getState().createPresentation("Deck")
@@ -468,5 +482,55 @@ describe("presentation store — scripted undo/redo + batch parity", () => {
     } finally {
       nowSpy.mockRestore()
     }
+  })
+})
+
+describe("presentation store — checkbox multi-selection", () => {
+  beforeEach(() => vi.resetModules())
+
+  it("toggle, shift-range, select-all and clear", async () => {
+    const useStore = await freshStore()
+    const [a, b, c, d] = ["A", "B", "C", "D"].map((n) =>
+      useStore.getState().createPresentation(n)
+    )
+    const visible = [a, b, c, d]
+
+    useStore.getState().toggleCheckedPresentation(b)
+    expect(useStore.getState().checkedPresentationIds).toEqual([b])
+
+    // Shift-click range from the anchor also moves the selection to the target.
+    useStore.getState().checkPresentationRange(visible, b, d)
+    expect([...useStore.getState().checkedPresentationIds].sort()).toEqual(
+      [b, c, d].sort()
+    )
+    expect(useStore.getState().selectedPresentationId).toBe(d)
+
+    useStore.getState().toggleCheckedPresentation(c)
+    expect(useStore.getState().checkedPresentationIds).not.toContain(c)
+
+    useStore.getState().checkAllPresentations(visible)
+    expect(useStore.getState().checkedPresentationIds).toHaveLength(4)
+
+    useStore.getState().clearCheckedPresentations()
+    expect(useStore.getState().checkedPresentationIds).toEqual([])
+  })
+
+  it("bulk delete drops the decks and any selection/draft pointing at them", async () => {
+    const useStore = await freshStore()
+    const [a, b, c] = ["A", "B", "C"].map((n) =>
+      useStore.getState().createPresentation(n)
+    )
+    useStore.getState().setSelectedPresentation(a)
+    useStore.getState().startEditing(b)
+    useStore.getState().checkAllPresentations([a, b, c])
+
+    useStore.getState().deletePresentations([a, b])
+
+    const s = useStore.getState()
+    expect(s.presentations.map((p) => p.id)).toEqual([c])
+    expect(s.checkedPresentationIds).toEqual([c])
+    expect(s.selectedPresentationId).toBeNull()
+    expect(s.editingPresentationId).toBeNull()
+    expect(s.draftPresentation).toBeNull()
   })
 })

@@ -24,6 +24,10 @@
   "selectAll": "Tout sélectionner",
   "delete": "Supprimer",
   "clearSelection": "Effacer la sélection",
+  "deleteTitle_one": "Supprimer {{count}} média ?",
+  "deleteTitle_other": "Supprimer {{count}} médias ?",
+  "deleteDescription_one": "Il sera retiré de la bibliothèque et de toutes les collections. Cette action est irréversible.",
+  "deleteDescription_other": "Ils seront retirés de la bibliothèque et de toutes les collections. Cette action est irréversible.",
   "filters": {
     "all": "Tout",
     "images": "Images",

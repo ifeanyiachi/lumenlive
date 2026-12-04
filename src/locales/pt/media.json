@@ -24,6 +24,10 @@
   "selectAll": "Selecionar tudo",
   "delete": "Eliminar",
   "clearSelection": "Limpar seleção",
+  "deleteTitle_one": "Excluir {{count}} item de mídia?",
+  "deleteTitle_other": "Excluir {{count}} itens de mídia?",
+  "deleteDescription_one": "Ele será removido da biblioteca e de todas as coleções. Esta ação não pode ser desfeita.",
+  "deleteDescription_other": "Eles serão removidos da biblioteca e de todas as coleções. Esta ação não pode ser desfeita.",
   "filters": {
     "all": "Tudo",
     "images": "Imagens",

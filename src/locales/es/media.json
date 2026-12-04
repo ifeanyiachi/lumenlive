@@ -24,6 +24,10 @@
   "selectAll": "Seleccionar todo",
   "delete": "Eliminar",
   "clearSelection": "Borrar selección",
+  "deleteTitle_one": "¿Eliminar {{count}} elemento multimedia?",
+  "deleteTitle_other": "¿Eliminar {{count}} elementos multimedia?",
+  "deleteDescription_one": "Se quitará de la biblioteca y de cualquier colección. Esta acción no se puede deshacer.",
+  "deleteDescription_other": "Se quitarán de la biblioteca y de cualquier colección. Esta acción no se puede deshacer.",
   "filters": {
     "all": "Todo",
     "images": "Imágenes",

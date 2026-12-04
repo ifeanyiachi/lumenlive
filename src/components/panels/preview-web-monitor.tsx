@@ -10,26 +10,24 @@ import {
   relativeSeekTarget,
 } from "@/lib/live-output/markers"
 import { formatClock, isAtLiveEdge } from "@/lib/live-output/transport"
-import {
-  followYouTubeClock,
-  snapYouTubeClock,
-  YT_PLAYING,
-} from "@/lib/live-output/playback-sync"
-import { useMonitorSync } from "@/hooks/use-monitor-sync"
-import { MonitorSyncButton } from "@/components/panels/monitor-sync-button"
+import { sampleYouTubeClock } from "@/lib/live-output/playback-sync"
+import { usePreviewWebClockSource } from "@/hooks/use-preview-web-clock"
 import { useTranslation } from "react-i18next"
 import { getThumbnailUrl } from "@/lib/youtube"
 
 /**
- * Program preview YouTube monitor. Off air, its transport edits the staged cue
- * only; Go Live later commits that cue to the audience output. Its player stays
- * muted unless the operator enables preview monitoring, so cue playback never
- * reaches air.
+ * Program preview YouTube monitor — the operator's cueing player. Its player
+ * stays muted unless the operator enables preview monitoring, so cue playback
+ * never reaches air.
  *
- * Once this same video is on air the preview becomes a mirror of the output
- * (it follows the output's clock echo), so its transport drives the output
- * instead: a seek or play/pause applied only locally was yanked straight back
- * by the follower on the next echo, which made the timeline look dead.
+ * Off air, its transport edits the staged cue; Go Live commits it.
+ *
+ * On air it starts with the take, alongside the Live display, and then stays a
+ * free player: seeks, markers and pause affect only this preview, so the
+ * operator can find the next spot while the audience keeps watching. Play here
+ * (or Go Live) then jumps the Live display and output to this position without
+ * reloading the video (see lib/live-output/web-cue). It never follows the
+ * output — it's the reference the Live display's Sync aligns to.
  */
 export function PreviewWebMonitor({
   web,
@@ -40,7 +38,6 @@ export function PreviewWebMonitor({
 }) {
   const { t } = useTranslation("panels")
   const updatePreviewWeb = useBroadcastStore((s) => s.updatePreviewWeb)
-  const sendWeb = useBroadcastStore((s) => s.sendWebTransport)
   const isYouTube = web.isYouTube && !!web.videoId
   const containerId = useMemo(
     () => `yt-preview-${web.videoId ?? "web"}`,
@@ -63,7 +60,7 @@ export function PreviewWebMonitor({
   const isLiveWeb = useBroadcastStore(
     (s) => s.isLive && s.liveWeb?.videoId === web.videoId
   )
-  const webTransport = useBroadcastStore((s) => s.webTransport)
+  const previewPending = useBroadcastStore((s) => s.previewPending)
   const markers = useMemo(() => sortMarkers(web.markers ?? []), [web.markers])
 
   useEffect(() => {
@@ -76,37 +73,46 @@ export function PreviewWebMonitor({
     if (isReady && (web.startTime ?? 0) > 0) seekTo(web.startTime!)
   }, [isReady, web.startTime, seekTo])
 
-  // Go Live hands playback to the output window. Stop the off-air preview as
-  // soon as it becomes live, then follow the output's confirmed play state and
-  // projected position so the visible surfaces share one clock. Runs once per
-  // echo only — never on this player's own position poll, which would compare a
-  // fresh local time against an ageing echo and seek backwards every tick.
-  const lastSeekAtRef = useRef(Number.NEGATIVE_INFINITY)
+  // Roll with the take, once: when this video is on air and this preview is
+  // what was taken (not merely re-staged — `previewPending`). Pausing later
+  // must not re-trigger it, hence the ref.
+  const startedRef = useRef(false)
   useEffect(() => {
-    if (!isYouTube || !isReady || !isLiveWeb) return
-    const player = getPlayer()
-    if (!player) return
-    if (webTransport?.playing) {
-      lastSeekAtRef.current = followYouTubeClock(
-        player,
-        webTransport,
-        Date.now(),
-        lastSeekAtRef.current
-      )
-      if (player.getPlayerState() !== YT_PLAYING) play()
-    } else {
-      pause()
+    if (!isLiveWeb) {
+      startedRef.current = false
+      return
     }
-  }, [isYouTube, isReady, isLiveWeb, webTransport, getPlayer, pause, play])
+    if (!isYouTube || !isReady || previewPending || startedRef.current) return
+    startedRef.current = true
+    play()
+  }, [isYouTube, isReady, isLiveWeb, previewPending, play])
 
-  // Sync button (here or in the Live display): snap to the output now. Only
-  // while this video is the one on air — otherwise the echo is another item's.
-  useMonitorSync(() => {
+  // A send-to-live (Play here, Go Live, Sync) that rolls air rolls this preview
+  // too. Skips the cue present at mount, which belongs to an earlier take.
+  const cueNonce = useBroadcastStore((s) => s.liveWebCue?.nonce ?? 0)
+  const seenCueRef = useRef(cueNonce)
+  useEffect(() => {
+    if (cueNonce === seenCueRef.current) return
+    seenCueRef.current = cueNonce
+    const cue = useBroadcastStore.getState().liveWebCue
+    if (!cue?.playing || !isReady || !isLiveWeb) return
+    startedRef.current = true
+    play()
+  }, [cueNonce, isReady, isLiveWeb, play])
+
+  // This player's clock, for sending to live. Uses the hook's settled position,
+  // not the player's: right after a seek the player still reports the pre-seek
+  // time (see lib/youtube-seek).
+  const readClock = useCallback(() => {
     const player = getPlayer()
-    const out = useBroadcastStore.getState().webTransport
-    if (!player || !out || !isReady || !isLiveWeb) return
-    lastSeekAtRef.current = snapYouTubeClock(player, out, Date.now())
-  })
+    if (!player) return null
+    return sampleYouTubeClock(position, player.getPlayerState(), Date.now())
+  }, [getPlayer, position])
+  usePreviewWebClockSource(
+    web.videoId,
+    isYouTube && isReady && isLiveWeb,
+    readClock
+  )
 
   useEffect(() => {
     if (!isReady || isMuted === !monitorAudio) return
@@ -117,19 +123,11 @@ export function PreviewWebMonitor({
     (time: number) => {
       seekTo(time)
       setDragCurrent(null)
-      if (isLiveWeb) {
-        // On air: move the output. The local seek above shows it immediately;
-        // stamping it as the follower's last seek keeps the cooldown from
-        // snapping back to an echo sampled before the output moved.
-        lastSeekAtRef.current = Date.now()
-        sendWeb("seek", { position: time })
-        return
-      }
-      // The start offset is the portable cue configuration used by the output's
-      // YouTube layer, so it is the right representation of a preview seek.
+      // Local only, on air too. The start offset is the portable cue config, so
+      // it's what Go Live sends; staging it also lights up Go Live.
       updatePreviewWeb({ startTime: time })
     },
-    [isLiveWeb, seekTo, sendWeb, updatePreviewWeb]
+    [seekTo, updatePreviewWeb]
   )
 
   const togglePlay = useCallback(() => {
@@ -137,10 +135,17 @@ export function PreviewWebMonitor({
       toggleLocalPlay()
       return
     }
-    // On air the output owns play state; this mirror follows its echo.
-    const playing = useBroadcastStore.getState().webTransport?.playing ?? false
-    sendWeb(playing ? "pause" : "play")
-  }, [isLiveWeb, toggleLocalPlay, sendWeb])
+    // On air: pause is local (keep cueing while air plays on). Play sends this
+    // position to the Live display and output, and rolls this preview with them.
+    if (state.isPlaying) {
+      pause()
+      return
+    }
+    const clock = readClock()
+    if (!clock) return
+    useBroadcastStore.getState().cueLiveWeb({ ...clock, playing: true })
+    play()
+  }, [isLiveWeb, toggleLocalPlay, state.isPlaying, pause, play, readClock])
 
   const jumpRelative = useCallback(
     (direction: 1 | -1) => {
@@ -261,9 +266,8 @@ export function PreviewWebMonitor({
             onChange={(event) => {
               const time = Number(event.target.value)
               setDragCurrent(time)
-              // Off air, scrub the cue live. On air, only the release seeks —
-              // the output would otherwise re-buffer on every drag step.
-              if (!isLiveWeb) seekTo(time)
+              // Scrub this preview live (it never moves air directly).
+              seekTo(time, false)
             }}
             onPointerUp={(event) =>
               commitSeek(Number((event.target as HTMLInputElement).value))
@@ -282,7 +286,6 @@ export function PreviewWebMonitor({
           >
             +
           </button>
-          {isLiveWeb && <MonitorSyncButton size="sm" disabled={!isReady} />}
           <span className="shrink-0 text-[0.625rem] text-foreground/80 tabular-nums">
             {formatClock(position)} /{" "}
             {isLive ? t("webPreview.live") : formatClock(duration)}

@@ -11,7 +11,11 @@ import {
   ASSET_REVEAL_FALLBACK_MS,
 } from "@/lib/broadcast-output/asset-cache"
 import type { Theme } from "@/types/theme"
-import { ensureVideo, slideVideoSources } from "@/lib/slide-renderer/videos"
+import {
+  clearMediaSource,
+  ensureVideo,
+  slideVideoSources,
+} from "@/lib/slide-renderer/videos"
 import { refreshVideoPlayback } from "../video-playback"
 import { safeFileSrc } from "@/lib/media/safe-file-src"
 import {
@@ -258,10 +262,8 @@ export function registerOverlayListeners(
       // Clearing the layer is instant: drop the backdrop and stop its video.
       if (!layer) {
         renderLoop.deactivate("mediaLayer")
-        if (rt.mediaLayerVideoRef.current) {
-          rt.mediaLayerVideoRef.current.pause()
-          rt.mediaLayerVideoRef.current.src = ""
-        }
+        if (rt.mediaLayerVideoRef.current)
+          clearMediaSource(rt.mediaLayerVideoRef.current)
         rt.mediaLayerVideoRef.current = null
         rt.mediaLayerImgRef.current = null
         rt.mediaLayerRef.current = null

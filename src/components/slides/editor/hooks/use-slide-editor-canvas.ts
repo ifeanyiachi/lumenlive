@@ -18,6 +18,7 @@ import {
   isAnimationActive,
   type SlideAnimationTracker,
 } from "@/lib/slide-animation"
+import { releaseVideoCache } from "@/lib/slide-renderer/videos"
 import { getSlideImageCache, ensureSlideImages } from "@/lib/slide-image-cache"
 import { acquireOffscreenCanvas } from "@/lib/dom/offscreen-canvas"
 import { DESIGN_WIDTH, DESIGN_HEIGHT } from "@/lib/canvas-constants"
@@ -43,7 +44,9 @@ function animationConfigKey(slide: Slide | null): string {
         id: el.id,
         entry: el.animation?.entry ?? null,
         textBuild:
-          el.type === "text" ? (el as SlideTextElement).textBuild ?? null : null,
+          el.type === "text"
+            ? ((el as SlideTextElement).textBuild ?? null)
+            : null,
       })
     )
     .join("|")
@@ -353,6 +356,11 @@ export function useSlideEditorCanvas(
       editorVideoRef.current = null
     }
 
+    // This effect re-runs on every edit. A video whose data lands after its run
+    // was cleaned up must not start a loop: that loop would close over a stale
+    // `draw` and nothing would ever cancel it.
+    let cancelled = false
+
     if (videoUrls.length > 0) {
       let pendingLoads = 0
       const startLoop = () => {
@@ -363,12 +371,26 @@ export function useSlideEditorCanvas(
         }
         editorRafRef.current = requestAnimationFrame(tick)
       }
+      const onLoaded = (video: HTMLVideoElement) => {
+        if (cancelled) return
+        if (!editorVideoRef.current) editorVideoRef.current = video
+        void video.play()
+        pendingLoads--
+        if (pendingLoads === 0) startLoop()
+      }
 
       for (const url of videoUrls) {
         const cached = videoCacheRef.current.get(url)
-        if (cached) {
+        if (cached && cached.readyState >= 2) {
           if (!editorVideoRef.current) editorVideoRef.current = cached
           if (urlsChanged) void cached.play()
+        } else if (cached) {
+          // Still loading from an earlier run — wait for it rather than
+          // creating a duplicate element for the same url.
+          pendingLoads++
+          cached.addEventListener("loadeddata", () => onLoaded(cached), {
+            once: true,
+          })
         } else {
           pendingLoads++
           const video = document.createElement("video")
@@ -376,13 +398,12 @@ export function useSlideEditorCanvas(
           video.loop = true
           video.playsInline = true
           video.src = url
-          video.onloadeddata = () => {
-            videoCacheRef.current.set(url, video)
-            if (!editorVideoRef.current) editorVideoRef.current = video
-            void video.play()
-            pendingLoads--
-            if (pendingLoads === 0) startLoop()
-          }
+          // Cached immediately so a re-run during the load reuses it (the
+          // renderer skips a video until `readyState >= 2`).
+          videoCacheRef.current.set(url, video)
+          video.addEventListener("loadeddata", () => onLoaded(video), {
+            once: true,
+          })
           video.load()
         }
       }
@@ -404,11 +425,24 @@ export function useSlideEditorCanvas(
     }
 
     return () => {
+      cancelled = true
       cancelAnimationFrame(editorRafRef.current)
       if (transitionPreviewRef.current)
         cancelAnimationFrame(transitionPreviewRef.current.rafId)
     }
   }, [draw, activeSlide])
+
+  // Closing the editor must stop its looping videos; the per-run cleanup above
+  // only cancels frames, keeping decoded videos cached across slide changes.
+  useEffect(() => {
+    const cache = videoCacheRef.current
+    return () => {
+      cancelAnimationFrame(editorRafRef.current)
+      editorVideoRef.current = null
+      editorVideoUrlsRef.current = []
+      releaseVideoCache(cache)
+    }
+  }, [])
 
   return { canvasRef, handlePreviewTransition }
 }

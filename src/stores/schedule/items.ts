@@ -2,7 +2,7 @@ import type { StateCreator } from "zustand"
 import * as ops from "@/lib/collab/ops"
 import { scheduleItemKey } from "@/types/schedule"
 import { shouldDedupe } from "./internals"
-import { applyScheduleOp } from "./ops"
+import { applyScheduleOp, applyScheduleOps } from "./ops"
 import type { ScheduleState } from "./types"
 
 /**
@@ -21,6 +21,7 @@ export type ItemsSlice = Pick<
   | "removeItem"
   | "clearItems"
   | "updateItem"
+  | "updateItems"
   | "reorderItem"
   | "setSelectedItem"
   | "flashItem"
@@ -128,6 +129,21 @@ export const createItemsSlice: StateCreator<
         at: Date.now(),
       })
     ),
+
+  updateItems: (scheduleId, updates) =>
+    set((s) => {
+      const at = Date.now()
+      return applyScheduleOps(
+        s,
+        updates.map(({ itemId, patch }) => ({
+          type: "updateItem" as const,
+          scheduleId,
+          itemId,
+          patch,
+          at,
+        }))
+      )
+    }),
 
   reorderItem: (scheduleId, fromIndex, toIndex) =>
     set((s) => {

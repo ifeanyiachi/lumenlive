@@ -1,5 +1,6 @@
 import { useRef, useEffect } from "react"
 import { useTranslation } from "react-i18next"
+import { CheckIcon } from "lucide-react"
 import { renderSlide } from "@/lib/slide-renderer"
 import { getSlideImageCache, ensureSlideImages } from "@/lib/slide-image-cache"
 import type { Presentation } from "@/types/slide"
@@ -8,12 +9,16 @@ import { cn } from "@/lib/utils"
 export function PresentationCard({
   presentation,
   selected,
+  checked,
   onSelect,
+  onToggleCheck,
   onEdit,
 }: {
   presentation: Presentation
   selected: boolean
-  onSelect: () => void
+  checked: boolean
+  onSelect: (shiftKey: boolean) => void
+  onToggleCheck: (shiftKey: boolean) => void
   onEdit: () => void
 }) {
   const { t } = useTranslation("slides")
@@ -40,14 +45,42 @@ export function PresentationCard({
     <button
       type="button"
       className={cn(
-        "group flex flex-col overflow-hidden rounded-lg border bg-card text-left transition-all",
+        "group relative flex flex-col overflow-hidden rounded-lg border bg-card text-left transition-all",
         selected
           ? "border-primary ring-1 ring-primary/30"
           : "border-border hover:border-muted-foreground/30"
       )}
-      onClick={onSelect}
+      onClick={(e) => onSelect(e.shiftKey)}
       onDoubleClick={onEdit}
     >
+      {/* Checkbox — same affordance as the media library cards. */}
+      <div
+        role="checkbox"
+        aria-checked={checked}
+        aria-label={presentation.name}
+        onClick={(e) => {
+          e.stopPropagation()
+          onToggleCheck(e.shiftKey)
+        }}
+        // Rapid toggling must not open the editor.
+        onDoubleClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === " " || e.key === "Enter") {
+            e.preventDefault()
+            e.stopPropagation()
+            onToggleCheck(e.shiftKey)
+          }
+        }}
+        tabIndex={0}
+        className={cn(
+          "absolute top-1.5 left-1.5 z-10 flex size-5 items-center justify-center rounded border transition-all",
+          checked
+            ? "border-primary bg-primary text-primary-foreground"
+            : "border-foreground/60 bg-sunken/30 text-transparent opacity-0 group-hover:opacity-100"
+        )}
+      >
+        <CheckIcon className="size-3" strokeWidth={3} />
+      </div>
       <div className="aspect-video w-full overflow-hidden bg-muted">
         <canvas
           ref={canvasRef}

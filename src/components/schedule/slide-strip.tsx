@@ -1,4 +1,5 @@
 import { useRef, useEffect, useCallback, memo } from "react"
+import { useVisibleAnimation } from "@/hooks/use-visible-animation"
 import {
   renderSlide,
   scriptureElementToVerseStyle,
@@ -123,19 +124,10 @@ const SlideRow = memo(function SlideRow({
   useEffect(() => {
     drawRef.current = draw
     draw()
-    if (!slideHasAnimatedBackground(slide)) return
-    let raf = 0
-    let lastFrame = 0
-    const tick = (time: number) => {
-      if (time - lastFrame >= 1000 / 30) {
-        draw()
-        lastFrame = time
-      }
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [draw, slide])
+  }, [draw])
+  // Animated backgrounds redraw on the shared thumbnail ticker, only while
+  // this row is on screen (not one permanent loop per slide).
+  useVisibleAnimation(canvasRef, slideHasAnimatedBackground(slide), draw)
 
   // Scripture slides are style-only, so their text lives in the verse payload,
   // not the slide element — label from the reference when we have one.

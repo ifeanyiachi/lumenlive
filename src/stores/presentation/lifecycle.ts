@@ -90,14 +90,18 @@ export const createLifecycleSlice: StateCreator<
       }
     }),
 
-  discardDraft: () =>
+  discardDraft: () => {
+    // Drop the closed draft's undo/redo snapshots too — up to 50 full-deck
+    // clones each — rather than holding them until the next editing session.
+    resetHistory()
     set({
       editingPresentationId: null,
       draftPresentation: null,
       activeSlideIndex: 0,
       selectedElementId: null,
       typedThemeSession: null,
-    }),
+    })
+  },
 
   startEditingTheme: (theme, isNew) => {
     resetHistory()

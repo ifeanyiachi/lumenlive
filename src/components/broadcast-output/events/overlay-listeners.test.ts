@@ -67,6 +67,7 @@ interface FakeVideo {
   play: ReturnType<typeof vi.fn>
   pause: ReturnType<typeof vi.fn>
   load: ReturnType<typeof vi.fn>
+  removeAttribute: ReturnType<typeof vi.fn>
 }
 let videos: FakeVideo[] = []
 function makeVideo(): FakeVideo {
@@ -83,6 +84,7 @@ function makeVideo(): FakeVideo {
     play: vi.fn(() => Promise.resolve()),
     pause: vi.fn(),
     load: vi.fn(),
+    removeAttribute: vi.fn(),
   }
   videos.push(v)
   return v
@@ -250,6 +252,9 @@ describe("media-layer reveal gate", () => {
     expect(rt.mediaLayerImgRef.current).toBeNull()
     expect(rt.mediaLayerVideoRef.current).toBeNull()
     expect(oldVideo.pause).toHaveBeenCalled()
+    // Released (decoder freed), not just paused.
+    expect(oldVideo.removeAttribute).toHaveBeenCalledWith("src")
+    expect(oldVideo.load).toHaveBeenCalled()
     expect(renderLoop.deactivate).toHaveBeenCalledWith("mediaLayer")
     expect(rt.draw).toHaveBeenCalledTimes(1)
   })

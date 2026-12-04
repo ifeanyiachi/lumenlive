@@ -86,6 +86,11 @@ export interface ScheduleState {
     itemId: string,
     updates: Partial<ScheduleItem>
   ) => void
+  /** Patch several items in one store update and one undo step. */
+  updateItems: (
+    scheduleId: string,
+    updates: readonly { itemId: string; patch: Partial<ScheduleItem> }[]
+  ) => void
   reorderItem: (scheduleId: string, fromIndex: number, toIndex: number) => void
 
   setSelectedItem: (id: string | null) => void

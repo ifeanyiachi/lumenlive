@@ -97,6 +97,46 @@ export function applyScheduleOp(
 }
 
 /**
+ * Apply several content ops on one schedule as a single store update and a
+ * single undo step (see `undo.recordOps`) — instead of N `set`s, N subscriber
+ * passes and N undo entries. A following schedule keeps the per-op path, so
+ * each op is still routed to the host exactly as before.
+ */
+export function applyScheduleOps(
+  state: ScheduleState,
+  batch: readonly (ScheduleOp & { scheduleId: string })[]
+): Pick<ScheduleState, "schedules" | "undoHistory"> {
+  const unchanged = {
+    schedules: state.schedules,
+    undoHistory: state.undoHistory,
+  }
+  if (batch.length === 0) return unchanged
+  const scheduleId = batch[0]!.scheduleId
+  if (isFollowing(targetOf(state, batch[0]!))) {
+    let next: ScheduleState = state
+    for (const op of batch) next = { ...next, ...applyScheduleOp(next, op) }
+    return { schedules: next.schedules, undoHistory: next.undoHistory }
+  }
+  let schedules = state.schedules
+  for (const op of batch) schedules = ops.applyOp(schedules, op)
+  if (schedules === state.schedules) return unchanged
+  const before = state.undoHistory[scheduleId] ?? undo.EMPTY_HISTORY
+  const after = undo.recordOps(
+    before,
+    state.schedules,
+    batch,
+    "at" in batch[0]! ? batch[0].at : 0
+  )
+  return {
+    schedules,
+    undoHistory:
+      after === before
+        ? state.undoHistory
+        : { ...state.undoHistory, [scheduleId]: after },
+  }
+}
+
+/**
  * After `schedules` changed under the active schedule, keep the live item
  * (and the selection) on the same *item*: an insert, removal or move by
  * someone else, or an undo, must not shift what's live onto a neighbour.

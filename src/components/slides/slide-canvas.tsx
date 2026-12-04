@@ -1,6 +1,9 @@
 import { memo, useCallback, useEffect, useRef } from "react"
 import { renderSlide, type ScriptureRenderPayload } from "@/lib/slide-renderer"
-import { runSlidePreviewEffect } from "@/lib/slide-renderer/preview-loop"
+import {
+  releaseSlidePreview,
+  runSlidePreviewEffect,
+} from "@/lib/slide-renderer/preview-loop"
 import {
   createLiveMotion,
   liveMotionRenderOptions,
@@ -105,6 +108,14 @@ export const SlideCanvas = memo(function SlideCanvas({
     shownSlideRef.current = slide
     return dispose
   }, [draw, slide, live])
+
+  // The monitors remount this canvas whenever they switch content kind, so
+  // free its cached videos on unmount — otherwise each switch away from a
+  // video-background slide leaves a looping decoder running.
+  useEffect(() => {
+    const refs = { rafRef, videoRef, videoCache: videoCacheRef.current }
+    return () => releaseSlidePreview(refs)
+  }, [])
 
   return (
     <canvas

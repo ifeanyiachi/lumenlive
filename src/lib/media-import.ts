@@ -1,5 +1,10 @@
-import type { MediaAsset, MediaType, MediaFileInfo } from "@/types/media"
-import { useSettingsStore } from "@/stores/settings-store"
+import type { MediaAsset, MediaType } from "@/types/media"
+
+/**
+ * Pure, browser-safe media-import helpers: supported extensions, type
+ * detection, and the browser `File` path. The desktop path (OS paths → assets,
+ * copy into the managed library) lives in `services/media-import-service`.
+ */
 
 export const IMAGE_EXTENSIONS = [
   "png",
@@ -40,105 +45,9 @@ export function getMediaType(nameOrPath: string): MediaType | null {
   return null
 }
 
-function baseName(path: string): string {
+/** The file name part of a path (either separator). */
+export function baseName(path: string): string {
   return path.replace(/\\/g, "/").split("/").pop() ?? path
-}
-
-let statFnPromise: Promise<
-  ((p: string) => Promise<{ size: number }>) | null
-> | null = null
-
-function getStatFn() {
-  if (!isTauri) return Promise.resolve(null)
-  statFnPromise ??= import("@tauri-apps/plugin-fs")
-    .then((fs) => fs.stat as (p: string) => Promise<{ size: number }>)
-    .catch(() => null)
-  return statFnPromise
-}
-
-/**
- * Copy imported paths into the app-managed library folder (import mode
- * "copy"). Returns managed assets built from the backend's returned paths, or
- * `null` if the backend command is unavailable (caller falls back to
- * referencing). Progress is reported as a single step since the copy happens in
- * one backend round-trip.
- */
-async function copiedPathsToAssets(
-  paths: string[],
-  onProgress?: (current: number, total: number) => void
-): Promise<MediaAsset[] | null> {
-  try {
-    const { invoke } = await import("@tauri-apps/api/core")
-    const infos = await invoke<MediaFileInfo[]>("copy_media_to_library", {
-      paths,
-    })
-    const assets = infos.map((info) => ({
-      id: crypto.randomUUID(),
-      name: info.name,
-      type: info.mediaType,
-      filePath: info.path,
-      width: info.width,
-      height: info.height,
-      fileSize: info.size,
-      tags: [],
-      addedAt: Date.now(),
-      managed: true,
-    }))
-    onProgress?.(paths.length, paths.length)
-    return assets
-  } catch {
-    return null
-  }
-}
-
-/**
- * Turn OS file paths (from a native drop or the file dialog) into media assets,
- * skipping unsupported types.
- *
- * In import mode "copy" (Tauri only) each file is copied into the app-managed
- * library folder and the asset points at that copy (`managed: true`). In the
- * default "reference" mode nothing is copied — the original path is stored and
- * sizes are filled in via `stat` when available.
- */
-export async function pathsToAssets(
-  paths: string[],
-  onProgress?: (current: number, total: number) => void
-): Promise<MediaAsset[]> {
-  if (isTauri && useSettingsStore.getState().mediaImportMode === "copy") {
-    const copied = await copiedPathsToAssets(paths, onProgress)
-    if (copied) return copied
-    // Backend copy unavailable — fall through to referencing the originals.
-  }
-
-  const statFn = await getStatFn()
-  const assets: MediaAsset[] = []
-
-  for (let i = 0; i < paths.length; i++) {
-    const filePath = paths[i]
-    const mediaType = getMediaType(filePath)
-    if (mediaType) {
-      let fileSize = 0
-      if (statFn) {
-        try {
-          fileSize = (await statFn(filePath)).size
-        } catch {
-          /* size stays 0 */
-        }
-      }
-      assets.push({
-        id: crypto.randomUUID(),
-        name: baseName(filePath),
-        type: mediaType,
-        filePath,
-        fileSize,
-        tags: [],
-        addedAt: Date.now(),
-      })
-    }
-    onProgress?.(i + 1, paths.length)
-  }
-
-  return assets
 }
 
 function fileToDataUrl(file: File): Promise<string> {

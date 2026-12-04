@@ -18,6 +18,10 @@
 import { useEffect } from "react"
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow"
 import { createRenderLoop } from "@/lib/broadcast-output/render-loop"
+import {
+  clearMediaSource,
+  releaseVideoCache,
+} from "@/lib/slide-renderer/videos"
 import type { OutputRuntime } from "../runtime"
 import type { MediaPlayback } from "./use-media-playback"
 import { registerSlideListener } from "../events/slide-listener"
@@ -98,22 +102,11 @@ export function useBroadcastEvents(rt: OutputRuntime, media: MediaPlayback) {
       cancelAnimationFrame(rt.videoRafRef.current)
       if (rt.transitionRef.current)
         cancelAnimationFrame(rt.transitionRef.current.rafId)
-      for (const [, v] of rt.videoCacheRef.current) {
-        v.pause()
-        v.src = ""
-      }
-      if (rt.videoRef.current) {
-        rt.videoRef.current.pause()
-        rt.videoRef.current.src = ""
-      }
-      if (rt.audioRef.current) {
-        rt.audioRef.current.pause()
-        rt.audioRef.current.src = ""
-      }
-      if (rt.mediaLayerVideoRef.current) {
-        rt.mediaLayerVideoRef.current.pause()
-        rt.mediaLayerVideoRef.current.src = ""
-      }
+      releaseVideoCache(rt.videoCacheRef.current)
+      if (rt.videoRef.current) clearMediaSource(rt.videoRef.current)
+      if (rt.audioRef.current) clearMediaSource(rt.audioRef.current)
+      if (rt.mediaLayerVideoRef.current)
+        clearMediaSource(rt.mediaLayerVideoRef.current)
     }
     // `rt` and the destructured refs are stable across renders, so this registers
     // exactly once — matching the original single-run effect.

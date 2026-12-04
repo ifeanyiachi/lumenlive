@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ImageIcon,
   FilmIcon,
@@ -13,6 +13,7 @@ import {
   UploadIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { PanelHeader } from "@/components/ui/panel-header"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -29,7 +30,7 @@ import { MediaImportButton } from "@/components/media/media-import-button"
 import { CollectionManagerDialog } from "@/components/media/collection-manager-dialog"
 import { AddToCollectionDialog } from "@/components/media/add-to-collection-dialog"
 import { useMediaStore } from "@/stores/media-store"
-import { sortByRecency } from "@/lib/media/ordering"
+import { filterLibrary } from "@/lib/media/filter"
 import { useOsFileDrop } from "@/hooks/use-os-file-drop"
 import { cn } from "@/lib/utils"
 import type { MediaType } from "@/types/media"
@@ -48,6 +49,7 @@ export function MediaGrid() {
 
   const [managerOpen, setManagerOpen] = useState(false)
   const [addToCollectionOpen, setAddToCollectionOpen] = useState(false)
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const dropZoneRef = useRef<HTMLDivElement>(null)
   const selectionAnchorId = useRef<string | null>(selectedAssetId)
   const { isOver: fileDragOver, dropHandlers } = useOsFileDrop(dropZoneRef, {
@@ -63,29 +65,17 @@ export function MediaGrid() {
     [collections, activeCollectionId]
   )
 
-  const assets = useMemo(() => {
-    let filtered = allAssets
-    if (filter !== "all") {
-      filtered = filtered.filter((a) => a.type === filter)
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase()
-      filtered = filtered.filter(
-        (a) =>
-          a.name.toLowerCase().includes(q) ||
-          a.tags.some((t) => t.toLowerCase().includes(q))
-      )
-    }
-    if (activeCollectionId) {
-      const col = collections.find((c) => c.id === activeCollectionId)
-      if (col) {
-        const idSet = new Set(col.assetIds)
-        filtered = filtered.filter((a) => idSet.has(a.id))
-      }
-    }
-    // Most-recently-added first, so a freshly uploaded item lands at the top.
-    return sortByRecency(filtered)
-  }, [allAssets, filter, searchQuery, activeCollectionId, collections])
+  // Most-recently-added first, so a freshly uploaded item lands at the top.
+  const assets = useMemo(
+    () =>
+      filterLibrary(allAssets, {
+        filter,
+        searchQuery,
+        activeCollectionId,
+        collections,
+      }),
+    [allAssets, filter, searchQuery, activeCollectionId, collections]
+  )
 
   const collectionCountMap = useMemo(() => {
     const map = new Map<string, number>()
@@ -161,24 +151,39 @@ export function MediaGrid() {
     useMediaStore.setState({ checkedIds: next })
   }
 
-  const handleSelectAsset = (
-    id: string,
-    shiftKey: boolean,
-    checkbox: boolean
-  ) => {
-    const store = useMediaStore.getState()
-    if (shiftKey) {
-      store.checkRange(
-        assets.map((asset) => asset.id),
-        selectionAnchorId.current,
-        id
-      )
-      return
-    }
-    selectionAnchorId.current = id
-    if (checkbox) store.toggleChecked(id)
-    else store.setSelectedAsset(id)
-  }
+  // The visible (filtered + sorted) list, read by the tile handlers below so
+  // they can stay identity-stable — memoized tiles then only re-render when
+  // their own asset, selection or check state changes.
+  const visibleAssetsRef = useRef(assets)
+  useEffect(() => {
+    visibleAssetsRef.current = assets
+  }, [assets])
+
+  const handleSelectAsset = useCallback(
+    (id: string, shiftKey: boolean, checkbox: boolean) => {
+      const store = useMediaStore.getState()
+      if (shiftKey) {
+        store.checkRange(
+          visibleAssetsRef.current.map((asset) => asset.id),
+          selectionAnchorId.current,
+          id
+        )
+        return
+      }
+      selectionAnchorId.current = id
+      if (checkbox) store.toggleChecked(id)
+      else store.setSelectedAsset(id)
+    },
+    []
+  )
+  const handleTileSelect = useCallback(
+    (id: string, shiftKey: boolean) => handleSelectAsset(id, shiftKey, false),
+    [handleSelectAsset]
+  )
+  const handleTileToggle = useCallback(
+    (id: string, shiftKey: boolean) => handleSelectAsset(id, shiftKey, true),
+    [handleSelectAsset]
+  )
 
   return (
     <div
@@ -261,7 +266,7 @@ export function MediaGrid() {
             variant="destructive"
             size="sm"
             className="h-7 gap-1 px-2 text-xs"
-            onClick={handleDeleteChecked}
+            onClick={() => setConfirmDeleteOpen(true)}
           >
             <TrashIcon className="size-3" />
             {t("delete")}
@@ -349,13 +354,9 @@ export function MediaGrid() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <Input
+          <MediaSearchInput
+            initialQuery={searchQuery}
             placeholder={t("searchPlaceholder")}
-            value={searchQuery}
-            onChange={(e) =>
-              useMediaStore.getState().setSearchQuery(e.target.value)
-            }
-            className="h-7 flex-1 text-xs"
           />
         </div>
       )}
@@ -371,33 +372,30 @@ export function MediaGrid() {
           />
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3 p-3">
-            {assets.map((asset) => {
-              const isChecked = checkedIds.has(asset.id)
-              const dragAssets =
-                isChecked && checkedIds.size > 1
-                  ? allAssets.filter((a) => checkedIds.has(a.id))
-                  : [asset]
-              return (
-                <MediaCard
-                  key={asset.id}
-                  asset={asset}
-                  selected={selectedAssetId === asset.id}
-                  checked={isChecked}
-                  collectionCount={collectionCountMap.get(asset.id) ?? 0}
-                  dragAssets={dragAssets}
-                  onSelect={(shiftKey) =>
-                    handleSelectAsset(asset.id, shiftKey, false)
-                  }
-                  onToggleCheck={(shiftKey) =>
-                    handleSelectAsset(asset.id, shiftKey, true)
-                  }
-                />
-              )
-            })}
+            {assets.map((asset) => (
+              <MediaCard
+                key={asset.id}
+                asset={asset}
+                selected={selectedAssetId === asset.id}
+                checked={checkedIds.has(asset.id)}
+                collectionCount={collectionCountMap.get(asset.id) ?? 0}
+                draggable
+                onSelect={handleTileSelect}
+                onToggleCheck={handleTileToggle}
+              />
+            ))}
           </div>
         )}
       </ScrollArea>
 
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title={t("deleteTitle", { count: checkedCount })}
+        description={t("deleteDescription", { count: checkedCount })}
+        confirmLabel={t("delete")}
+        onConfirm={handleDeleteChecked}
+      />
       <CollectionManagerDialog
         open={managerOpen}
         onOpenChange={setManagerOpen}
@@ -410,3 +408,45 @@ export function MediaGrid() {
     </div>
   )
 }
+
+/** Delay between the last keystroke and re-filtering the library. */
+const SEARCH_DEBOUNCE_MS = 150
+
+/**
+ * The library search box. Owns the text locally and commits it to the store
+ * after a short pause, so typing doesn't re-filter, re-sort and re-render the
+ * whole grid on every keystroke. The query only changes from here, so the
+ * store value is just the initial text.
+ */
+const MediaSearchInput = memo(function MediaSearchInput({
+  initialQuery,
+  placeholder,
+}: {
+  initialQuery: string
+  placeholder: string
+}) {
+  const [value, setValue] = useState(initialQuery)
+  const latestRef = useRef(value)
+  useEffect(() => {
+    latestRef.current = value
+    const timer = setTimeout(
+      () => useMediaStore.getState().setSearchQuery(value),
+      SEARCH_DEBOUNCE_MS
+    )
+    return () => clearTimeout(timer)
+  }, [value])
+  // The box unmounts when the selection toolbar replaces it; commit whatever
+  // was typed in the last debounce window rather than dropping it.
+  useEffect(
+    () => () => useMediaStore.getState().setSearchQuery(latestRef.current),
+    []
+  )
+  return (
+    <Input
+      placeholder={placeholder}
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      className="h-7 flex-1 text-xs"
+    />
+  )
+})

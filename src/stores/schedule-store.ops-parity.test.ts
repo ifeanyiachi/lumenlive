@@ -32,6 +32,8 @@ const useLegacyStore = create<ScheduleState>()((...a) => ({
   ...createNavigationSlice(...a),
   // Not part of the parity comparison; present so the store is complete.
   ...createHistorySlice(...a),
+  // Added after the legacy slices were frozen; not exercised by the parity run.
+  updateItems: () => {},
 }))
 
 type Store = typeof useScheduleStore

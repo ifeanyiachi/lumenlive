@@ -1,7 +1,8 @@
 import { create } from "zustand"
 import { load, type Store } from "@tauri-apps/plugin-store"
-import { pathsToAssets } from "@/lib/media-import"
-import { sortByRecency } from "@/lib/media/ordering"
+import { pathsToAssets } from "@/services/media-import-service"
+import { useSettingsStore } from "./settings-store"
+import { filterLibrary } from "@/lib/media/filter"
 import type { Collection, MediaAsset, MediaType } from "@/types/media"
 
 /**
@@ -49,6 +50,12 @@ interface MediaState {
   removeAsset: (id: string) => void
   removeAssets: (ids: Set<string>) => void
   updateAsset: (id: string, updates: Partial<MediaAsset>) => void
+  /**
+   * Set (or, with `null`, clear) cached thumbnail paths for many assets in one
+   * update — the background thumbnailer batches its results so a backfill of N
+   * assets is a handful of store writes, not N.
+   */
+  setThumbnailPaths: (paths: ReadonlyMap<string, string | null>) => void
   setFilter: (filter: MediaType | "all") => void
   setSearchQuery: (query: string) => void
   setSelectedAsset: (id: string | null) => void
@@ -111,7 +118,10 @@ export const useMediaStore = create<MediaState>((set, get) => ({
     const existingPaths = new Set(get().assets.map((a) => a.filePath))
     const newPaths = paths.filter((p) => p && !existingPaths.has(p))
     if (newPaths.length === 0) return []
-    const created = await pathsToAssets(newPaths)
+    const created = await pathsToAssets(
+      newPaths,
+      useSettingsStore.getState().mediaImportMode
+    )
     if (created.length > 0) {
       set((state) => ({ assets: [...state.assets, ...created] }))
     }
@@ -157,6 +167,15 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       assets: state.assets.map((a) => (a.id === id ? { ...a, ...updates } : a)),
     })),
 
+  setThumbnailPaths: (paths) =>
+    set((state) => ({
+      assets: state.assets.map((a) => {
+        if (!paths.has(a.id)) return a
+        const thumbnailPath = paths.get(a.id) ?? undefined
+        return a.thumbnailPath === thumbnailPath ? a : { ...a, thumbnailPath }
+      }),
+    })),
+
   setFilter: (filter) => set({ filter }),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setSelectedAsset: (selectedAssetId) => set({ selectedAssetId }),
@@ -190,27 +209,12 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   filteredAssets: () => {
     const { assets, filter, searchQuery, activeCollectionId, collections } =
       get()
-    let filtered = assets
-    if (filter !== "all") {
-      filtered = filtered.filter((a) => a.type === filter)
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase()
-      filtered = filtered.filter(
-        (a) =>
-          a.name.toLowerCase().includes(q) ||
-          a.tags.some((t) => t.toLowerCase().includes(q))
-      )
-    }
-    if (activeCollectionId) {
-      const collection = collections.find((c) => c.id === activeCollectionId)
-      if (collection) {
-        const idSet = new Set(collection.assetIds)
-        filtered = filtered.filter((a) => idSet.has(a.id))
-      }
-    }
-    // Most-recently-added first, so fresh uploads surface at the top.
-    return sortByRecency(filtered)
+    return filterLibrary(assets, {
+      filter,
+      searchQuery,
+      activeCollectionId,
+      collections,
+    })
   },
 
   createCollection: (name) => {
@@ -322,13 +326,28 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null
 let pendingSave: Promise<void> = Promise.resolve()
 const SAVE_DEBOUNCE_MS = 500
 
+/** The values last written successfully (null: never). */
+let lastSavedAssets: MediaState["assets"] | null = null
+let lastSavedCollections: MediaState["collections"] | null = null
+
+/**
+ * Save the library, sending each key only when it changed since the last
+ * successful save — editing a collection no longer re-serializes every asset.
+ */
 async function persistMediaState(state: MediaState): Promise<void> {
   try {
     const store = await getMediaStore()
-    const stripped = state.assets.map(({ thumbnailDataUrl, ...rest }) => rest)
-    await store.set("assets", stripped)
-    await store.set("collections", state.collections)
+    const { assets, collections } = state
+    if (assets !== lastSavedAssets) {
+      const stripped = assets.map(({ thumbnailDataUrl, ...rest }) => rest)
+      await store.set("assets", stripped)
+    }
+    if (collections !== lastSavedCollections) {
+      await store.set("collections", collections)
+    }
     await store.save()
+    lastSavedAssets = assets
+    lastSavedCollections = collections
   } catch {
     console.warn("[media] Failed to persist media library")
   }

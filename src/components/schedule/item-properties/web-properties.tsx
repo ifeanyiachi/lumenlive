@@ -128,10 +128,16 @@ function WebPlaybackEditor({
               // lagging poll.
               const t = Number(e.target.value)
               setScrub(t)
-              seekTo(t)
+              seekTo(t, false)
             }}
-            onPointerUp={() => setScrub(null)}
-            onKeyUp={() => setScrub(null)}
+            onPointerUp={(e) => {
+              seekTo(Number((e.target as HTMLInputElement).value))
+              setScrub(null)
+            }}
+            onKeyUp={(e) => {
+              seekTo(Number((e.target as HTMLInputElement).value))
+              setScrub(null)
+            }}
             className="h-1 flex-1 cursor-pointer accent-primary disabled:opacity-50"
           />
           <span className="shrink-0 text-[0.625rem] text-muted-foreground tabular-nums">

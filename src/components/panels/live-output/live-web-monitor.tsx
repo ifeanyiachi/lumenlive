@@ -3,18 +3,23 @@ import { useTranslation } from "react-i18next"
 import { useBroadcastStore } from "@/stores"
 import type { LiveWeb } from "@/stores/broadcast-store"
 import { useYouTubePlayer } from "@/hooks/use-youtube-player"
-import {
-  followYouTubeClock,
-  snapYouTubeClock,
-  YT_PLAYING,
-} from "@/lib/live-output/playback-sync"
-import { useMonitorSync } from "@/hooks/use-monitor-sync"
+import { snapYouTubeClock } from "@/lib/live-output/playback-sync"
+import { readPreviewWebClock } from "@/services/preview-web-clock"
 import { MonitorSyncButton } from "@/components/panels/monitor-sync-button"
 import { GlobeIcon, PauseIcon, PlayIcon } from "lucide-react"
 
 /**
- * Audience monitor for a live YouTube item. Cueing (seeks, markers, and video
- * edits) is done in Program preview; this display retains play/pause only.
+ * Operator monitor for a live YouTube item — what the audience is watching.
+ *
+ * It drives itself: a take starts it (and the output) from the in-point, and
+ * its Play/Pause act on it and the output at once. It deliberately doesn't wait
+ * for the output to confirm — with no output window open (or one still loading)
+ * that confirmation never came, and the monitor sat frozen.
+ *
+ * Cueing happens in Program preview; Play there (or Go Live) jumps this monitor
+ * and the output to the preview's position via the store's `liveWebCue`. The
+ * players are independent, so they can drift: Sync re-aligns this monitor and
+ * the output to Program preview.
  */
 export function LiveWebMonitor({
   web,
@@ -34,81 +39,33 @@ export function LiveWebMonitor({
   )
   const { state, loadVideo, getPlayer, play, pause, seekTo, toggleMute } =
     useYouTubePlayer(containerId)
-  const webTransport = useBroadcastStore((s) => s.webTransport)
-  const startRequestedRef = useRef<string | null>(null)
+  const { isReady } = state
 
   useEffect(() => {
     if (isYouTube) void loadVideo(web.videoId!, false)
   }, [isYouTube, web.videoId, loadVideo])
   useEffect(() => {
-    if (state.isReady && (web.startTime ?? 0) > 0) seekTo(web.startTime!)
-  }, [state.isReady, web.startTime, seekTo])
-  useEffect(() => {
-    if (state.isReady && !state.isMuted) toggleMute()
-  }, [state.isReady, state.isMuted, toggleMute])
+    if (isReady && !state.isMuted) toggleMute()
+  }, [isReady, state.isMuted, toggleMute])
 
-  // One start request drives every output. The output window queues this
-  // request if its YouTube iframe is still loading, so a slow external monitor
-  // cannot miss the play command.
+  // Start once per take (this component remounts on every take): this monitor
+  // and the output roll together from the in-point. The output window queues
+  // the commands if its player is still loading.
+  const startedRef = useRef(false)
   useEffect(() => {
-    if (!isYouTube || !onAir || !state.isReady) {
-      if (!onAir) startRequestedRef.current = null
+    if (!onAir) {
+      startedRef.current = false
       return
     }
-    if (startRequestedRef.current === web.videoId) return
-    startRequestedRef.current = web.videoId!
-    // Cue this mirror on the in-point but don't roll it: the output window is
-    // usually still rebuilding its iframe, so starting here too ran this panel
-    // seconds ahead of air. It rolls on the output's first playing echo below.
-    seekTo(web.startTime ?? 0)
-    sendWeb("seek", { position: web.startTime ?? 0 })
+    if (!isYouTube || !isReady || startedRef.current) return
+    startedRef.current = true
+    const from = web.startTime ?? 0
+    seekTo(from)
+    play()
+    sendWeb("seek", { position: from })
     sendWeb("play")
-  }, [
-    isYouTube,
-    onAir,
-    state.isReady,
-    web.videoId,
-    web.startTime,
-    seekTo,
-    sendWeb,
-  ])
+  }, [isYouTube, onAir, isReady, web.startTime, seekTo, play, sendWeb])
 
-  // Start this operator mirror only after the external output confirms that it
-  // is playing, then keep it aligned to the output's projected position. Runs
-  // once per echo — not on this player's own 250ms position poll, which would
-  // compare a fresh local time against an ageing echo and seek backwards.
-  const lastSeekAtRef = useRef(Number.NEGATIVE_INFINITY)
-  useEffect(() => {
-    if (!isYouTube || !onAir || !state.isReady || !webTransport) return
-    const player = getPlayer()
-    if (!player) return
-    if (webTransport.playing) {
-      // The first playing echo acknowledges the start request above. From this
-      // point onward the output is authoritative for drift correction.
-      startRequestedRef.current = null
-      lastSeekAtRef.current = followYouTubeClock(
-        player,
-        webTransport,
-        Date.now(),
-        lastSeekAtRef.current
-      )
-      if (player.getPlayerState() !== YT_PLAYING) play()
-    } else {
-      // Do not let the stale paused echo generated while the output iframe is
-      // being recreated undo the start request.
-      if (startRequestedRef.current === web.videoId) return
-      pause()
-    }
-  }, [
-    isYouTube,
-    onAir,
-    state.isReady,
-    webTransport,
-    web.videoId,
-    getPlayer,
-    pause,
-    play,
-  ])
   useEffect(() => {
     if (!onAir) {
       pause()
@@ -116,28 +73,43 @@ export function LiveWebMonitor({
     }
   }, [onAir, pause, sendWeb])
 
-  // Sync button (here or in the Program preview): snap to the output now. The
-  // returned seek time feeds the follower's cooldown so it doesn't chase the
-  // re-buffer this seek causes.
-  useMonitorSync(() => {
+  // Jump on each new cue (Program preview Play, Go Live on this video, Sync).
+  // Skips the cue present at mount, which belongs to an earlier take.
+  const cueNonce = useBroadcastStore((s) => s.liveWebCue?.nonce ?? 0)
+  const seenCueRef = useRef(cueNonce)
+  useEffect(() => {
+    if (cueNonce === seenCueRef.current) return
+    seenCueRef.current = cueNonce
+    const cue = useBroadcastStore.getState().liveWebCue
     const player = getPlayer()
+    if (!cue || !player || !isReady) return
+    snapYouTubeClock(player, cue, Date.now())
+  }, [cueNonce, getPlayer, isReady])
+
+  // Sync: bring this monitor and the output to Program preview's position and
+  // play state. If the preview isn't showing this video, fall back to aligning
+  // this monitor with the output's last reported position.
+  const syncToPreview = useCallback(() => {
+    const player = getPlayer()
+    if (!player || !onAir || !isReady) return
+    const target = readPreviewWebClock(web.videoId)
+    if (target) {
+      useBroadcastStore.getState().cueLiveWeb(target)
+      return
+    }
     const out = useBroadcastStore.getState().webTransport
-    if (!player || !out || !onAir || !state.isReady) return
-    lastSeekAtRef.current = snapYouTubeClock(player, out, Date.now())
-  })
+    if (out) snapYouTubeClock(player, out, Date.now())
+  }, [getPlayer, onAir, isReady, web.videoId])
 
   const togglePlay = useCallback(() => {
     if (state.isPlaying) {
-      startRequestedRef.current = null
       pause()
       sendWeb("pause")
     } else {
-      // Only the output is told to play; this mirror rolls on its playing echo
-      // so it can't run ahead of air.
-      startRequestedRef.current = web.videoId ?? null
+      play()
       sendWeb("play")
     }
-  }, [state.isPlaying, web.videoId, pause, sendWeb])
+  }, [state.isPlaying, pause, play, sendWeb])
 
   if (!isYouTube)
     return (
@@ -157,9 +129,9 @@ export function LiveWebMonitor({
       </div>
       {/* Covers YouTube's big play button until the video rolls (and its
           replay button once it ends) — see lib/live-output/youtube-cover. */}
-      {(!state.isReady || !state.hasStarted) && (
+      {(!isReady || !state.hasStarted) && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-sunken">
-          {!state.isReady && (
+          {!isReady && (
             <span className="text-[0.625rem] text-foreground/60">
               {t("liveWeb.loadingPlayer")}
             </span>
@@ -173,13 +145,14 @@ export function LiveWebMonitor({
         </span>
       </div>
       <MonitorSyncButton
-        disabled={!state.isReady || !onAir}
+        onClick={syncToPreview}
+        disabled={!isReady || !onAir}
         className="absolute right-12 bottom-3.5 z-20"
       />
       <button
         type="button"
         onClick={togglePlay}
-        disabled={!state.isReady}
+        disabled={!isReady}
         className="absolute right-3 bottom-3 z-20 flex size-7 items-center justify-center rounded-full bg-foreground/90 text-primary-foreground transition-colors hover:bg-foreground disabled:opacity-50"
         title={state.isPlaying ? t("liveWeb.pause") : t("liveWeb.play")}
       >

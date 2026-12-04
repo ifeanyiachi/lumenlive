@@ -1048,6 +1048,104 @@ describe("broadcast store — embedded web output routing", () => {
       expect.objectContaining({ videoId: "abc" })
     )
   })
+
+  // Go Live on the video that's already on air jumps the running players to
+  // the preview's cue instead of re-taking (which reloads the audience video).
+  const grantYouTube = async () => {
+    const { useEntitlementsStore } = await import("./entitlements-store")
+    useEntitlementsStore.setState({
+      entitlement: {
+        tier: "pro",
+        features: ["youtube_integration"],
+        limits: {
+          maxDevices: -1,
+          maxTranslations: -1,
+          maxTranscriptionMinutes: -1,
+        },
+        trialEnd: null,
+      },
+    })
+  }
+  const yt = (nonce: number, startTime?: number) => ({
+    url: "https://youtu.be/abc",
+    isYouTube: true,
+    videoId: "abc",
+    nonce,
+    startTime,
+  })
+
+  it("Go Live on the same live video jumps to the preview's position", async () => {
+    const { useBroadcastStore } = await import("./broadcast-store")
+    const { registerPreviewWebClock } =
+      await import("@/services/preview-web-clock")
+    await grantYouTube()
+    const live = yt(7)
+    useBroadcastStore.setState({
+      isLive: true,
+      liveWeb: live,
+      previewWeb: yt(8, 30),
+      previewPending: true,
+    })
+    const dispose = registerPreviewWebClock({
+      videoId: "abc",
+      read: () => ({ position: 95, playing: false, sentAt: 1 }),
+    })
+
+    emitToMock.mockClear()
+    useBroadcastStore.getState().takeToLive()
+    dispose()
+
+    const s = useBroadcastStore.getState()
+    expect(s.liveWeb).toBe(live) // not re-taken
+    expect(s.previewPending).toBe(false)
+    expect(s.liveWebCue).toMatchObject({ position: 95, playing: true })
+    expect(emitToMock).not.toHaveBeenCalledWith(
+      "broadcast",
+      "broadcast:web-content",
+      expect.anything()
+    )
+    expect(emitToMock).toHaveBeenCalledWith(
+      "broadcast",
+      "broadcast:web-transport",
+      expect.objectContaining({ action: "seek", position: 95 })
+    )
+    expect(emitToMock).toHaveBeenCalledWith(
+      "broadcast",
+      "broadcast:web-transport",
+      expect.objectContaining({ action: "play" })
+    )
+  })
+
+  it("falls back to the staged in-point when the preview can't report", async () => {
+    const { useBroadcastStore } = await import("./broadcast-store")
+    await grantYouTube()
+    useBroadcastStore.setState({
+      isLive: true,
+      liveWeb: yt(7),
+      previewWeb: yt(8, 30),
+      previewPending: true,
+    })
+    useBroadcastStore.getState().takeToLive()
+    expect(useBroadcastStore.getState().liveWebCue).toMatchObject({
+      position: 30,
+      playing: true,
+    })
+  })
+
+  it("a different video is still a full take", async () => {
+    const { useBroadcastStore } = await import("./broadcast-store")
+    await grantYouTube()
+    useBroadcastStore.setState({
+      isLive: true,
+      liveWeb: { ...yt(7), videoId: "other" },
+      previewWeb: yt(8),
+      previewPending: true,
+    })
+    useBroadcastStore.getState().takeToLive()
+    const s = useBroadcastStore.getState()
+    expect(s.liveWeb?.videoId).toBe("abc")
+    expect(s.liveWebCue).toBeNull()
+  })
 })
 
 // ── Split-sensitive coverage added in Wave 3 / S1 Phase 1 (audit gap-fill) ──

@@ -14,7 +14,7 @@ vi.mock("@tauri-apps/plugin-store", () => ({
 // importPaths delegates path→asset conversion to the shared media-import
 // pipeline; mock it so tests stay pure and don't touch the filesystem/dialog.
 const pathsToAssets = vi.fn()
-vi.mock("@/lib/media-import", () => ({
+vi.mock("@/services/media-import-service", () => ({
   pathsToAssets: (...args: unknown[]) => pathsToAssets(...args),
 }))
 
@@ -110,7 +110,7 @@ describe("importPaths", () => {
       .importPaths(["/have.png", "/new.png"])
 
     // Already-present path filtered out before conversion.
-    expect(pathsToAssets).toHaveBeenCalledWith(["/new.png"])
+    expect(pathsToAssets).toHaveBeenCalledWith(["/new.png"], "reference")
     expect(created.map((a) => a.filePath)).toEqual(["/new.png"])
     expect(useMediaStore.getState().assets).toHaveLength(2)
   })
@@ -123,5 +123,33 @@ describe("importPaths", () => {
     expect(pathsToAssets).not.toHaveBeenCalled()
     expect(created).toHaveLength(0)
     expect(useMediaStore.getState().assets).toHaveLength(1)
+  })
+})
+
+describe("setThumbnailPaths", () => {
+  it("sets and clears thumbnails in one update, keeping untouched assets' identity", () => {
+    const a = asset({ filePath: "a.jpg" })
+    const b = asset({ filePath: "b.jpg", thumbnailPath: "old.jpg" })
+    const c = asset({ filePath: "c.jpg" })
+    useMediaStore.setState({ assets: [a, b, c] })
+
+    useMediaStore.getState().setThumbnailPaths(
+      new Map([
+        [a.id, "a-thumb.jpg"],
+        [b.id, null],
+      ])
+    )
+
+    const [na, nb, nc] = useMediaStore.getState().assets
+    expect(na.thumbnailPath).toBe("a-thumb.jpg")
+    expect(nb.thumbnailPath).toBeUndefined()
+    expect(nc).toBe(c)
+  })
+
+  it("keeps an asset's identity when its thumbnail is unchanged", () => {
+    const a = asset({ filePath: "a.jpg", thumbnailPath: "t.jpg" })
+    useMediaStore.setState({ assets: [a] })
+    useMediaStore.getState().setThumbnailPaths(new Map([[a.id, "t.jpg"]]))
+    expect(useMediaStore.getState().assets[0]).toBe(a)
   })
 })

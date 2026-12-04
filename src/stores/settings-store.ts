@@ -17,7 +17,7 @@ import {
   type SupportedLocale,
 } from "@/lib/i18n/config"
 
-type MediaImportMode = "reference" | "copy"
+import type { MediaImportMode } from "@/types/media"
 
 /** The selected transcription path. Nemotron runs locally after installation. */
 export type TranscriptionProvider = "cloud" | "soniox" | "nemotron"

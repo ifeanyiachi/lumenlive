@@ -486,6 +486,18 @@ fn token_to_word(token: &serde_json::Value) -> Word {
     }
 }
 
+/// Committed words held in one utterance before they are committed early as a
+/// segment. Each frame's `Partial` clones every committed word and downstream
+/// re-runs detection over the whole text, so an utterance with no endpoint
+/// (continuous preaching, music) made every step O(n) and the run O(n²) in
+/// CPU and allocation. Past this many words the committed part is emitted as a
+/// `Final` and the running utterance restarts from there. It is marked
+/// `speech_final` so the event loop dispatches it to semantic detection now —
+/// a non-`speech_final` final is only remembered until `UtteranceEnd`, where a
+/// later segment would overwrite it — but no `UtteranceEnd` follows, so the
+/// speaking state is unchanged.
+const MAX_UTTERANCE_WORDS: usize = 200;
+
 /// Stateful bridge from Soniox's per-token stream to per-utterance
 /// [`TranscriptEvent`]s. One per connection; lives in the receiver task.
 ///
@@ -565,25 +577,37 @@ impl SonioxAggregator {
         }
 
         if endpoint {
-            let final_text = self.committed_text.trim().to_string();
-            if !final_text.is_empty() {
-                let confidence = if self.conf_n > 0 {
-                    self.conf_sum / f64::from(self.conf_n)
-                } else {
-                    1.0
-                };
-                events.push(TranscriptEvent::Final {
-                    transcript: final_text,
-                    words: self.committed_words.clone(),
-                    confidence,
-                    speech_final: true,
-                });
-            }
+            events.extend(self.take_final(true));
             events.push(TranscriptEvent::UtteranceEnd);
             self.reset();
+        } else if self.committed_words.len() >= MAX_UTTERANCE_WORDS {
+            // Commit the long run as a segment; speech is still going, so no
+            // `UtteranceEnd` and `utterance_active` stays set.
+            events.extend(self.take_final(true));
         }
 
         events
+    }
+
+    /// The committed text so far as a `Final` (None when it is blank), clearing
+    /// the committed text, words and confidence for what follows.
+    fn take_final(&mut self, speech_final: bool) -> Option<TranscriptEvent> {
+        let final_text = self.committed_text.trim().to_string();
+        let confidence = if self.conf_n > 0 {
+            self.conf_sum / f64::from(self.conf_n)
+        } else {
+            1.0
+        };
+        let words = std::mem::take(&mut self.committed_words);
+        self.committed_text.clear();
+        self.conf_sum = 0.0;
+        self.conf_n = 0;
+        (!final_text.is_empty()).then_some(TranscriptEvent::Final {
+            transcript: final_text,
+            words,
+            confidence,
+            speech_final,
+        })
     }
 
     fn reset(&mut self) {
@@ -742,6 +766,61 @@ mod tests {
         }));
         assert_eq!(tags(&c), ["Partial", "Final", "UtteranceEnd"]);
         assert_eq!(final_of(&c).0, "the word");
+    }
+
+    #[test]
+    fn long_utterance_without_endpoint_is_committed_in_segments() {
+        let mut agg = SonioxAggregator::default();
+        let mut all = Vec::new();
+        for i in 0..MAX_UTTERANCE_WORDS + 5 {
+            all.extend(agg.ingest(&json!({
+                "tokens": [{ "text": format!("w{i} "), "is_final": true }]
+            })));
+        }
+        // One early segment, still mid-utterance: no UtteranceEnd yet and only
+        // the opening SpeechStarted.
+        let segments: Vec<_> = all
+            .iter()
+            .filter_map(|e| match e {
+                TranscriptEvent::Final {
+                    transcript,
+                    speech_final,
+                    ..
+                } => Some((transcript.clone(), *speech_final)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(segments.len(), 1);
+        assert!(segments[0].1, "an early segment is dispatched to semantic");
+        assert!(segments[0].0.starts_with("w0 w1"));
+        assert!(segments[0]
+            .0
+            .ends_with(&format!("w{}", MAX_UTTERANCE_WORDS - 1)));
+        assert!(!all
+            .iter()
+            .any(|e| matches!(e, TranscriptEvent::UtteranceEnd)));
+        assert_eq!(
+            all.iter()
+                .filter(|e| matches!(e, TranscriptEvent::SpeechStarted))
+                .count(),
+            1
+        );
+
+        // The running text restarted after the segment; the endpoint commits
+        // only the remainder.
+        let last = agg.ingest(&json!({
+            "tokens": [{ "text": ENDPOINT_MARKER, "is_final": true }]
+        }));
+        assert_eq!(tags(&last), ["Final", "UtteranceEnd"]);
+        let (text, _, speech_final) = final_of(&last);
+        assert_eq!(
+            text,
+            (MAX_UTTERANCE_WORDS..MAX_UTTERANCE_WORDS + 5)
+                .map(|i| format!("w{i}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        assert!(speech_final);
     }
 
     #[test]

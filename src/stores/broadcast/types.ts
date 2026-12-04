@@ -20,6 +20,7 @@ import type {
 } from "@/types/broadcast"
 import type { StageTimer } from "@/lib/stage-display-renderer"
 import type { Slide } from "@/types/slide"
+import type { ClockSample } from "@/lib/live-output/playback-sync"
 
 /**
  * What placed the current live/preview content. The first three are
@@ -80,6 +81,13 @@ export interface BroadcastState {
    * projected position, skipping the gradual drift correction.
    */
   monitorSyncNonce: number
+  /**
+   * The last "send to live" for an on-air YouTube item (Program preview Play,
+   * Go Live on the same video, or the Live display's Sync), set by
+   * {@link BroadcastState.cueLiveWeb}. The Live display jumps to it on each new
+   * `nonce`; the output gets the matching seek/play over the transport channel.
+   */
+  liveWebCue: (ClockSample & { nonce: number }) | null
   mediaTransport: MediaTransportState | null
   webTransport: WebTransportState | null
   broadcastSource: BroadcastSource
@@ -261,6 +269,11 @@ export interface BroadcastState {
   setWebTransport: (transport: WebTransportState | null) => void
   /** Snap every operator monitor to the live output's current position now. */
   syncMonitors: () => void
+  /**
+   * Jump the on-air YouTube item — output and Live display — to `target`'s
+   * position and play state, without reloading the video.
+   */
+  cueLiveWeb: (target: ClockSample) => void
   setMediaLayer: (layer: MediaLayerState | null) => void
   toggleMediaLayer: () => void
   syncMediaLayer: () => void

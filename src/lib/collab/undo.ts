@@ -229,6 +229,27 @@ export function recordOp(
 }
 
 /**
+ * Record several local ops made as one action (e.g. "apply this fit to every
+ * media item") as a single undo step. Never merged with the previous entry.
+ * `before` is the schedules list the first op applied to.
+ */
+export function recordOps(
+  history: UndoHistory,
+  before: readonly ServiceSchedule[],
+  ops: readonly ScheduleOp[],
+  now: number
+): UndoHistory {
+  if (ops.length === 1) return recordOp(history, before, ops[0]!, now)
+  const inverse = invertAll(before, ops)
+  if (inverse.length === 0) return history
+  const undo = [...history.undo, { forward: [...ops], inverse, at: now }]
+  return {
+    undo: undo.length > UNDO_LIMIT ? undo.slice(-UNDO_LIMIT) : undo,
+    redo: [],
+  }
+}
+
+/**
  * Take one step back. Returns the ops to apply (stamped `now`) and the new
  * history, or null when there's nothing to undo. `schedules` is the current
  * state; the redo entry is computed against it.

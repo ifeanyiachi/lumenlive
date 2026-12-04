@@ -19,7 +19,8 @@
  *      passes `live` — while the slide's entry/text-build animation or
  *      transition plays (see `live-motion`), stopping once nothing moves.
  *
- * Returns a disposer that cancels the frame loop (call it on effect cleanup). No
+ * Returns a disposer that cancels the frame loop (call it on effect cleanup);
+ * call {@link releaseSlidePreview} once on unmount to free cached videos. No
  * React/Zustand/Tauri here — only DOM primitives (`<video>`, `requestAnimationFrame`),
  * exactly as the slide/verse renderers use.
  */
@@ -32,7 +33,12 @@ import {
   slideHasVideoBackground,
 } from "./predicates"
 import { ensureSlideImages } from "@/lib/slide-image-cache"
-import { ensureVideo, pauseVideosExcept, slideVideoSources } from "./videos"
+import {
+  ensureVideo,
+  pauseVideosExcept,
+  releaseVideoCache,
+  slideVideoSources,
+} from "./videos"
 import {
   advanceLiveMotion,
   beginLiveMotion,
@@ -119,12 +125,21 @@ export function runSlidePreviewEffect(
     refs.rafRef.current = requestAnimationFrame(tick)
   }
 
+  // Set by the disposer. A video whose data lands after this run was disposed
+  // (slide changed or canvas unmounted) must not start playing or start a
+  // frame loop — nothing would ever cancel either.
+  let disposed = false
+
   const elementVideos = videoSources.filter(
     (v) =>
       !slideHasVideoBackground(slide) || v.url !== slide.background.videoUrl
   )
   for (const src of elementVideos) {
-    ensureVideo(refs.videoCache, src, { forceMute: true, onReady: draw })
+    ensureVideo(refs.videoCache, src, {
+      forceMute: true,
+      onReady: draw,
+      shouldPlay: () => !disposed,
+    })
   }
 
   if (
@@ -152,7 +167,10 @@ export function runSlidePreviewEffect(
       video.playsInline = true
       video.src = url
       video.onloadeddata = () => {
+        // Cache it either way so revisiting the slide reuses the decode; a
+        // paused, unreferenced element is garbage-collected normally.
         refs.videoCache.set(url, video)
+        if (disposed) return
         refs.videoRef.current = video
         void video.play()
         startLoop()
@@ -164,6 +182,19 @@ export function runSlidePreviewEffect(
   if (live && liveMotionPending(live.motion)) ensureLoop()
 
   return () => {
+    disposed = true
     cancelAnimationFrame(refs.rafRef.current)
   }
+}
+
+/**
+ * Unmount teardown for a slide-preview canvas: cancel its loop and release
+ * every cached `<video>`. The per-run disposer deliberately keeps the cache
+ * (decoded videos are reused across slide changes); this is the once-only
+ * cleanup that stops those decoders when the canvas itself goes away.
+ */
+export function releaseSlidePreview(refs: SlidePreviewRefs): void {
+  cancelAnimationFrame(refs.rafRef.current)
+  refs.videoRef.current = null
+  releaseVideoCache(refs.videoCache)
 }

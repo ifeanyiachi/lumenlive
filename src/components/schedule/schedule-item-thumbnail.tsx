@@ -1,7 +1,10 @@
 import { useRef, useEffect, useCallback, memo, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { PlayIcon } from "lucide-react"
+import { useVisibleAnimation } from "@/hooks/use-visible-animation"
 import { safeFileSrc } from "@/lib/media/safe-file-src"
+import { tileImage } from "@/lib/media/thumbnails"
+import { indexById } from "@/lib/index-by-id"
 import { getMediaType } from "@/lib/media-import"
 import { useBroadcastStore } from "@/stores/broadcast-store"
 import { usePresentationStore } from "@/stores/presentation-store"
@@ -67,19 +70,19 @@ export const ScheduleItemThumbnail = memo(function ScheduleItemThumbnail({
   // unrelated presentation or media edit doesn't re-render every thumbnail.
   const presentation = usePresentationStore((s) =>
     item.type === "slide"
-      ? s.presentations.find(
-          (p) => p.id === (item as SlideScheduleItem).presentationId
+      ? indexById(s.presentations).get(
+          (item as SlideScheduleItem).presentationId
         )
       : undefined
   )
   const mediaAsset = useMediaStore((s) =>
     item.type === "media"
-      ? s.assets.find((a) => a.id === (item as MediaScheduleItem).mediaAssetId)
+      ? indexById(s.assets).get((item as MediaScheduleItem).mediaAssetId)
       : undefined
   )
   const song = useSongStore((s) =>
     item.type === "song"
-      ? s.songs.find((a) => a.id === (item as SongScheduleItem).songId)
+      ? indexById(s.songs).get((item as SongScheduleItem).songId)
       : undefined
   )
   // Re-render the song thumbnail if the global default theme changes.
@@ -314,28 +317,19 @@ export const ScheduleItemThumbnail = memo(function ScheduleItemThumbnail({
   useEffect(() => {
     drawRef.current = draw
     draw()
-    const animated =
-      (item.type === "slide" &&
-        !!presentation?.slides[item.slideIndex] &&
-        slideHasAnimatedBackground(presentation.slides[item.slideIndex])) ||
-      (item.type === "song" &&
-        !!songSlide &&
-        slideHasAnimatedBackground(songSlide)) ||
-      (item.type === "scripture" &&
-        scriptureTheme?.background.type === "animated")
-    if (!animated) return
-    let raf = 0
-    let lastFrame = 0
-    const tick = (time: number) => {
-      if (time - lastFrame >= 1000 / 30) {
-        draw()
-        lastFrame = time
-      }
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [draw, item, presentation, songSlide, scriptureTheme])
+  }, [draw])
+  const animated =
+    (item.type === "slide" &&
+      !!presentation?.slides[item.slideIndex] &&
+      slideHasAnimatedBackground(presentation.slides[item.slideIndex])) ||
+    (item.type === "song" &&
+      !!songSlide &&
+      slideHasAnimatedBackground(songSlide)) ||
+    (item.type === "scripture" &&
+      scriptureTheme?.background.type === "animated")
+  // Animated backgrounds redraw on the shared thumbnail ticker, only while
+  // this thumbnail is on screen (not one permanent loop per thumbnail).
+  useVisibleAnimation(canvasRef, animated, draw)
 
   if (item.type === "media") {
     return <ScheduleMediaThumbnail item={item} asset={mediaAsset} />
@@ -371,11 +365,23 @@ function ScheduleMediaThumbnail({
     item.cachedMediaType ??
     (item.cachedFilePath ? getMediaType(item.cachedFilePath) : null)
 
+  // The library's cached thumbnail when there is one; the `<video>` below is
+  // only the fallback for an asset that hasn't been thumbnailed (or isn't in
+  // the library), and it preloads metadata only — not the whole file.
   const thumbSrc = useMemo(() => {
-    if (asset?.thumbnailDataUrl) return asset.thumbnailDataUrl
-    if (mediaType === "image" && filePath) return safeFileSrc(filePath)
-    return null
-  }, [asset?.thumbnailDataUrl, filePath, mediaType])
+    if (!mediaType || !filePath) return null
+    return (
+      tileImage(
+        {
+          type: mediaType,
+          filePath,
+          thumbnailPath: asset?.thumbnailPath,
+          thumbnailDataUrl: asset?.thumbnailDataUrl,
+        },
+        safeFileSrc
+      )?.src ?? null
+    )
+  }, [asset?.thumbnailPath, asset?.thumbnailDataUrl, filePath, mediaType])
 
   const videoSrc = useMemo(
     () => (mediaType === "video" && filePath ? safeFileSrc(filePath) : null),
@@ -391,6 +397,8 @@ function ScheduleMediaThumbnail({
         <img
           src={thumbSrc}
           alt={item.label}
+          loading="lazy"
+          decoding="async"
           className="size-full object-cover"
         />
       ) : videoSrc && !videoPreviewFailed ? (
@@ -401,7 +409,7 @@ function ScheduleMediaThumbnail({
             className="size-full object-cover"
             muted
             playsInline
-            preload="auto"
+            preload="metadata"
             onError={() => setVideoPreviewFailed(true)}
             onLoadedMetadata={(event) => {
               const video = event.currentTarget

@@ -1,19 +1,15 @@
-import { useCallback, useMemo, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { safeFileSrc } from "@/lib/media/safe-file-src"
 import {
-  FilmIcon,
-  ImageIcon,
   ListPlusIcon,
   LoaderIcon,
-  MusicIcon,
-  PlayIcon,
   SearchIcon,
   TrashIcon,
   UploadIcon,
   XIcon,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
+import { MediaTileImage } from "@/components/media/media-tile-image"
 import { useMediaStore } from "@/stores/media-store"
 import { sortByRecency } from "@/lib/media/ordering"
 import { useDragSource } from "@/stores/drag-store"
@@ -27,51 +23,35 @@ const ALL_MEDIA_KINDS: MediaType[] = ["image", "video", "audio"]
 
 const FILTERS: (MediaType | "all")[] = ["all", "image", "video", "audio"]
 
-function DraggableMediaCard({
+/**
+ * A quick-add tile. `memo`'d with identity-stable handlers, so selecting one
+ * tile re-renders only the tiles whose selection changed. The drag payload is
+ * resolved when a drag starts (`getDragAssets`), not built per render.
+ */
+const DraggableMediaCard = memo(function DraggableMediaCard({
   asset,
   selected,
-  dragAssets,
+  getDragAssets,
   onSelect,
 }: {
   asset: MediaAsset
   selected: boolean
-  /** Assets to drag when this card is dragged (accounts for multi-selection). */
-  dragAssets: MediaAsset[]
-  onSelect: (event: React.MouseEvent<HTMLButtonElement>) => void
+  /** Assets a drag/double-click of this card carries (the selection, if it's in one). */
+  getDragAssets: (asset: MediaAsset) => MediaAsset[]
+  onSelect: (id: string, event: React.MouseEvent<HTMLButtonElement>) => void
 }) {
   const { t } = useTranslation("panels")
-  const [videoPreviewFailed, setVideoPreviewFailed] = useState(false)
   const dragSource = useDragSource()
-  const dragHandlers = dragSource(() => ({
-    payload: { kind: "media" as const, assets: dragAssets },
-    label:
-      dragAssets.length > 1
-        ? t("search.mediaSelected", { count: dragAssets.length })
-        : asset.name,
-  }))
-
-  const thumbSrc = useMemo(() => {
-    if (asset.thumbnailDataUrl) return asset.thumbnailDataUrl
-    if (asset.type === "image") {
-      try {
-        return safeFileSrc(asset.filePath)
-      } catch {
-        /* browser */
-      }
+  const dragHandlers = dragSource(() => {
+    const dragAssets = getDragAssets(asset)
+    return {
+      payload: { kind: "media" as const, assets: dragAssets },
+      label:
+        dragAssets.length > 1
+          ? t("search.mediaSelected", { count: dragAssets.length })
+          : asset.name,
     }
-    return null
-  }, [asset.thumbnailDataUrl, asset.type, asset.filePath])
-
-  // Videos without a stored thumbnail seek to an early frame for a preview
-  // (matches media-card.tsx). safeFileSrc throws in the browser dev shell.
-  const videoSrc = useMemo(() => {
-    if (asset.type !== "video") return null
-    try {
-      return safeFileSrc(asset.filePath)
-    } catch {
-      return null
-    }
-  }, [asset.type, asset.filePath])
+  })
 
   return (
     <button
@@ -79,62 +59,19 @@ function DraggableMediaCard({
       {...dragHandlers}
       draggable={false}
       aria-pressed={selected}
-      onClick={onSelect}
-      onDoubleClick={() =>
-        addAssetsToSchedule(dragAssets.length > 1 ? dragAssets : [asset], true)
-      }
+      onClick={(event) => onSelect(asset.id, event)}
+      onDoubleClick={() => addAssetsToSchedule(getDragAssets(asset), true)}
       title={t("search.mediaCard", { name: asset.name })}
       className={cn(
-        "group relative flex cursor-grab flex-col overflow-hidden rounded-lg border bg-card text-left transition-colors active:cursor-grabbing",
+        // Off-screen tiles skip layout/paint (see MediaCard).
+        "group relative flex cursor-grab flex-col overflow-hidden rounded-lg border bg-card text-left transition-colors [contain-intrinsic-size:auto_100px] [content-visibility:auto] active:cursor-grabbing",
         selected
           ? "border-primary/50 bg-primary/5 ring-1 ring-primary/30"
           : "border-border hover:border-primary/50 hover:bg-accent/50"
       )}
     >
       <div className="relative aspect-video w-full overflow-hidden bg-muted">
-        {thumbSrc ? (
-          // draggable={false}: the browser's native image drag would fire
-          // pointercancel and abort our pointer-based drag before it starts.
-          <img
-            src={thumbSrc}
-            alt={asset.name}
-            draggable={false}
-            className="size-full object-cover"
-          />
-        ) : videoSrc && !videoPreviewFailed ? (
-          <>
-            <video
-              src={videoSrc}
-              aria-label={asset.name}
-              className="size-full object-cover"
-              draggable={false}
-              muted
-              playsInline
-              preload="auto"
-              onError={() => setVideoPreviewFailed(true)}
-              onLoadedMetadata={(event) => {
-                const video = event.currentTarget
-                // Avoid the often-black first frame without starting playback.
-                if (Number.isFinite(video.duration) && video.duration > 0) {
-                  video.currentTime = Math.min(1, video.duration * 0.1)
-                }
-              }}
-            />
-            <span className="absolute top-1 right-1 flex size-4 items-center justify-center rounded-full bg-sunken/60 text-foreground shadow-sm">
-              <PlayIcon className="ml-px size-2 fill-current" />
-            </span>
-          </>
-        ) : (
-          <div className="flex size-full items-center justify-center">
-            {asset.type === "video" ? (
-              <FilmIcon className="size-7 text-muted-foreground/40" />
-            ) : asset.type === "audio" ? (
-              <MusicIcon className="size-7 text-muted-foreground/40" />
-            ) : (
-              <ImageIcon className="size-7 text-muted-foreground/40" />
-            )}
-          </div>
-        )}
+        <MediaTileImage asset={asset} iconClassName="size-7" badgeSize="sm" />
       </div>
       <div className="flex flex-col gap-0.5 p-1.5">
         <span className="truncate text-[0.6875rem] font-medium text-foreground">
@@ -143,7 +80,7 @@ function DraggableMediaCard({
       </div>
     </button>
   )
-}
+})
 
 export function SearchMediaTab() {
   const { t } = useTranslation("panels")
@@ -188,8 +125,15 @@ export function SearchMediaTab() {
     return sortByRecency(matched)
   }, [assets, filter, query])
 
+  // Latest visible list, read by the stable handlers below (memoized tiles).
+  const filteredRef = useRef(filtered)
+  useEffect(() => {
+    filteredRef.current = filtered
+  }, [filtered])
+
   const selectMedia = useCallback(
     (id: string, event: React.MouseEvent<HTMLButtonElement>) => {
+      const filtered = filteredRef.current
       const isToggle = event.ctrlKey || event.metaKey
       const isRange = event.shiftKey
 
@@ -221,7 +165,7 @@ export function SearchMediaTab() {
         return new Set([id])
       })
     },
-    [filtered]
+    []
   )
 
   const clearSelection = useCallback(() => {
@@ -235,6 +179,19 @@ export function SearchMediaTab() {
     [assets, selectedIds]
   )
   const selectedCount = selectedAssets.length
+
+  // Dragging a selected card carries the whole selection; dragging an
+  // unselected one carries just that asset.
+  const selectedAssetsRef = useRef(selectedAssets)
+  useEffect(() => {
+    selectedAssetsRef.current = selectedAssets
+  }, [selectedAssets])
+  const getDragAssets = useCallback((asset: MediaAsset) => {
+    const selection = selectedAssetsRef.current
+    return selection.length > 1 && selection.some((a) => a.id === asset.id)
+      ? selection
+      : [asset]
+  }, [])
 
   return (
     <div
@@ -326,22 +283,15 @@ export function SearchMediaTab() {
           )
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2 p-2">
-            {filtered.map((asset) => {
-              const isSelected = selectedIds.has(asset.id)
-              // Dragging a selected card carries the whole selection; dragging
-              // an unselected one carries just that asset.
-              const dragAssets =
-                isSelected && selectedCount > 1 ? selectedAssets : [asset]
-              return (
-                <DraggableMediaCard
-                  key={asset.id}
-                  asset={asset}
-                  selected={isSelected}
-                  dragAssets={dragAssets}
-                  onSelect={(event) => selectMedia(asset.id, event)}
-                />
-              )
-            })}
+            {filtered.map((asset) => (
+              <DraggableMediaCard
+                key={asset.id}
+                asset={asset}
+                selected={selectedIds.has(asset.id)}
+                getDragAssets={getDragAssets}
+                onSelect={selectMedia}
+              />
+            ))}
           </div>
         )}
       </div>

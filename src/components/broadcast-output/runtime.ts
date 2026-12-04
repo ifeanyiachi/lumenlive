@@ -54,6 +54,7 @@ import type {
 } from "@/types/broadcast"
 import type { Slide, SlideTransitionType } from "@/types/slide"
 import { createVideoUsage, type VideoUsage } from "@/lib/slide-renderer/videos"
+import { LruMap } from "@/lib/lru-map"
 import type { Theme } from "@/types/theme"
 import type {
   AlertTemplate,
@@ -80,6 +81,9 @@ export type SlidePayload = SlideUpdatePayload
  * core shared actions that read/write those refs.
  */
 export type OutputRuntime = ReturnType<typeof useOutputRuntime>
+
+/** Decoded images the output window keeps (least recently drawn evicted). */
+const MAX_OUTPUT_IMAGES = 64
 
 export function useOutputRuntime() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -130,8 +134,16 @@ export function useOutputRuntime() {
   const mediaLayerRef = useRef<MediaLayerState | null>(null)
   const mediaLayerImgRef = useRef<HTMLImageElement | null>(null)
   const mediaLayerVideoRef = useRef<HTMLVideoElement | null>(null)
-  const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map())
-  const videoCacheRef = useRef<Map<string, HTMLVideoElement>>(new Map())
+  // Capped, least recently drawn first: the output window lives for the whole
+  // service, and every slide/theme image it ever showed used to stay decoded.
+  const imageCacheRef = useRef<Map<string, HTMLImageElement>>(
+    new LruMap(MAX_OUTPUT_IMAGES)
+  )
+  // Uncapped, but ordered by recency (the renderer `get`s each video it draws),
+  // so `refreshVideoPlayback` releases the least recently drawn unused ones.
+  const videoCacheRef = useRef<Map<string, HTMLVideoElement>>(
+    new LruMap(Infinity)
+  )
   // Which cached videos the slide, base backdrop and overlays each need, so one
   // owner's change pauses only videos no other owner is drawing.
   const videoUsageRef = useRef<VideoUsage>(createVideoUsage())

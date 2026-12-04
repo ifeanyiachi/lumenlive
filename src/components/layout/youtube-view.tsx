@@ -164,7 +164,8 @@ export function YouTubeView() {
         0,
         Math.min(1, (e.clientX - rect.left) / rect.width)
       )
-      seekTo(fraction * player.duration)
+      // Buffered-only while dragging; the click on release seeks for real.
+      seekTo(fraction * player.duration, false)
     },
     [isSeeking, player.duration, seekTo]
   )

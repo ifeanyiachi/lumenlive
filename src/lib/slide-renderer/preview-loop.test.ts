@@ -34,7 +34,8 @@ vi.mock("@/lib/slide-image-cache", () => ({
     ensureSpy(url, cb),
 }))
 
-const { runSlidePreviewEffect } = await import("./preview-loop")
+const { runSlidePreviewEffect, releaseSlidePreview } =
+  await import("./preview-loop")
 
 // --- Fake RAF clock ---------------------------------------------------------
 
@@ -109,6 +110,7 @@ function fakeVideo() {
     play: vi.fn(() => Promise.resolve()),
     pause: vi.fn(),
     load: vi.fn(),
+    removeAttribute: vi.fn(),
   }
 }
 
@@ -222,6 +224,72 @@ describe("runSlidePreviewEffect", () => {
     })
     runSlidePreviewEffect(staticSlide(), vi.fn(), refs)
     expect(prev.pause).toHaveBeenCalled()
+  })
+})
+
+describe("runSlidePreviewEffect disposal", () => {
+  it("a video background that loads after dispose is cached but never played or looped", () => {
+    const created = fakeVideo()
+    const createEl = vi
+      .spyOn(document, "createElement")
+      .mockReturnValue(created as unknown as HTMLElement)
+    try {
+      const refs = makeRefs()
+      const dispose = runSlidePreviewEffect(
+        videoSlide("late.mp4"),
+        vi.fn(),
+        refs
+      )
+      dispose()
+      created.onloadeddata?.()
+      expect(refs.videoCache.get("late.mp4")).toBe(created)
+      expect(created.play).not.toHaveBeenCalled()
+      expect(refs.videoRef.current).toBeNull()
+      expect(rafQueue).toHaveLength(0)
+    } finally {
+      createEl.mockRestore()
+    }
+  })
+
+  it("a video element that loads after dispose does not start playing", () => {
+    const created = fakeVideo()
+    const createEl = vi
+      .spyOn(document, "createElement")
+      .mockReturnValue(created as unknown as HTMLElement)
+    try {
+      const slide = {
+        background: { type: "solid" },
+        elements: [
+          { type: "video", videoUrl: "clip.mp4", muted: true, loop: true },
+        ],
+      } as unknown as Slide
+      const dispose = runSlidePreviewEffect(slide, vi.fn(), makeRefs())
+      dispose()
+      created.onloadeddata?.()
+      expect(created.play).not.toHaveBeenCalled()
+    } finally {
+      createEl.mockRestore()
+    }
+  })
+
+  it("releaseSlidePreview stops the loop and frees every cached video", () => {
+    const a = fakeVideo()
+    const b = fakeVideo()
+    const refs = makeRefs({
+      rafRef: { current: 7 },
+      videoRef: { current: a as unknown as HTMLVideoElement },
+    })
+    refs.videoCache.set("a.mp4", a as unknown as HTMLVideoElement)
+    refs.videoCache.set("b.mp4", b as unknown as HTMLVideoElement)
+    releaseSlidePreview(refs)
+    expect(cancelSpy).toHaveBeenCalledWith(7)
+    for (const v of [a, b]) {
+      expect(v.pause).toHaveBeenCalled()
+      expect(v.removeAttribute).toHaveBeenCalledWith("src")
+      expect(v.load).toHaveBeenCalled()
+    }
+    expect(refs.videoCache.size).toBe(0)
+    expect(refs.videoRef.current).toBeNull()
   })
 })
 

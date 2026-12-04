@@ -160,6 +160,61 @@ export function pauseVideosExcept(
   }
 }
 
+/**
+ * Fully release one `<video>`: stop playback, drop its handlers, and detach its
+ * source so the webview frees the decoder and buffered data.
+ *
+ * Pausing alone is not enough — a detached element that is still *playing* is
+ * kept alive by the media pipeline even after nothing references it, so an
+ * unmounted canvas that only paused (or forgot to pause) leaks a decoder for
+ * the rest of the session. `removeAttribute("src")` + `load()` is the spec'd
+ * way to reset a media element; assigning `src = ""` instead resolves to the
+ * document URL, fires an error and attempts a load.
+ */
+export function releaseVideo(video: HTMLVideoElement): void {
+  video.onloadeddata = null
+  video.onerror = null
+  clearMediaSource(video)
+}
+
+/**
+ * Stop a reusable media element and free its source, keeping its handlers so
+ * it can be given a new `src` later (the output's single media-layer video
+ * and audio elements). See {@link releaseVideo} for why not `src = ""`.
+ */
+export function clearMediaSource(media: HTMLMediaElement): void {
+  media.pause()
+  media.removeAttribute("src")
+  media.load()
+}
+
+/** {@link releaseVideo} every cached video and empty the cache. */
+export function releaseVideoCache(cache: Map<string, HTMLVideoElement>): void {
+  for (const video of cache.values()) releaseVideo(video)
+  cache.clear()
+}
+
+/**
+ * Release cached videos no owner uses, keeping the last `spare` of them (in
+ * the cache's iteration order — recency when it is an `LruMap`, creation order
+ * for a plain `Map`) so stepping back to a just-left slide doesn't reload its
+ * video. The output window's cache otherwise kept every background video ever
+ * shown — paused but holding its buffers and decoder state — for the life of
+ * the window. Videos in `inUse` are never touched.
+ */
+export function releaseUnusedVideos(
+  cache: Map<string, HTMLVideoElement>,
+  inUse: ReadonlySet<string>,
+  spare: number
+): void {
+  // Oldest first in iteration order.
+  const unused = [...cache.keys()].filter((url) => !inUse.has(url))
+  for (const url of unused.slice(0, Math.max(0, unused.length - spare))) {
+    releaseVideo(cache.get(url)!)
+    cache.delete(url)
+  }
+}
+
 /** The groups of video drawn on the output. */
 export type VideoOwner = "slide" | "base" | "overlays"
 

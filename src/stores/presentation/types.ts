@@ -6,6 +6,8 @@ export interface PresentationState {
   presentations: Presentation[]
   searchQuery: string
   selectedPresentationId: string | null
+  /** Decks ticked via their card checkbox, for bulk actions (library grid). */
+  checkedPresentationIds: string[]
 
   editingPresentationId: string | null
   draftPresentation: Presentation | null
@@ -20,6 +22,8 @@ export interface PresentationState {
 
   createPresentation: (name?: string) => string
   deletePresentation: (id: string) => void
+  /** Delete several decks at once (bulk delete from the checked selection). */
+  deletePresentations: (ids: readonly string[]) => void
   duplicatePresentation: (id: string) => void
   renamePresentation: (id: string, name: string) => void
 
@@ -88,6 +92,15 @@ export interface PresentationState {
 
   setSearchQuery: (query: string) => void
   setSelectedPresentation: (id: string | null) => void
+  toggleCheckedPresentation: (id: string) => void
+  /** Shift-click range check; see `lib/check-selection` `checkRange`. */
+  checkPresentationRange: (
+    visibleIds: readonly string[],
+    anchorId: string | null,
+    targetId: string
+  ) => void
+  checkAllPresentations: (visibleIds: readonly string[]) => void
+  clearCheckedPresentations: () => void
 
   getPresentationById: (id: string) => Presentation | undefined
   getSlide: (presentationId: string, slideIndex: number) => Slide | undefined

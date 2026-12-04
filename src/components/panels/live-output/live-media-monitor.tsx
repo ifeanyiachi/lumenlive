@@ -20,6 +20,8 @@ import { useTauriEvent } from "@/hooks/use-tauri-event"
 import { mediaFitStyle } from "@/lib/media-fit"
 import { MediaFitBackdrop } from "@/components/media/media-fit-backdrop"
 import { RepeatIcon, MusicIcon, PauseIcon, PlayIcon } from "lucide-react"
+// TEMP media-debug
+import { mediaDebug } from "@/services/yt-debug"
 
 /**
  * Operator monitor for the live media item. Renders a muted mirror of the
@@ -50,14 +52,38 @@ export function LiveMediaMonitor({
   // Track the true output position echoed back by the broadcast window. This
   // populates the store's mediaTransport, which the Program-preview scrubber
   // reads and which this monitor's drift correction below follows.
-  useTauriEvent<MediaProgressPayload>(BROADCAST_EVENTS.mediaProgress, (p) =>
+  useTauriEvent<MediaProgressPayload>(BROADCAST_EVENTS.mediaProgress, (p) => {
+    // TEMP media-debug: only when play state flips or position jumps.
+    const prev = useBroadcastStore.getState().mediaTransport
+    if (
+      !prev ||
+      prev.playing !== p.playing ||
+      Math.abs(p.position - prev.position) > 2
+    ) {
+      mediaDebug("FROM-OUTPUT", "echo", {
+        playing: p.playing,
+        position: Number(p.position.toFixed(2)),
+        ended: p.ended,
+      })
+    }
     setMediaTransport({
       position: p.position,
       duration: p.duration,
       playing: p.playing,
       sentAt: p.sentAt,
     })
-  )
+  })
+
+  // TEMP media-debug
+  useEffect(() => {
+    mediaDebug("LIVE-DISPLAY", "mount", {
+      filePath: media.filePath,
+      mediaType: media.mediaType,
+      onAir,
+    })
+    return () => mediaDebug("LIVE-DISPLAY", "unmount")
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const src = useMemo(() => safeFileSrc(media.filePath), [media.filePath])
 
@@ -67,6 +93,7 @@ export function LiveMediaMonitor({
   const handleMediaError = useCallback(() => {
     const el = mediaRef.current
     const code = el && "error" in el ? el.error?.code : undefined
+    mediaDebug("LIVE-DISPLAY", "media element error", { src, code }) // TEMP
     console.error(
       "[live-media] failed to load media",
       { filePath: media.filePath, src, code },
@@ -111,6 +138,12 @@ export function LiveMediaMonitor({
   const autoStartedRef = useRef(false)
   const maybeAutoStart = useCallback(() => {
     if (media.mediaType === "image") return
+    // TEMP media-debug
+    mediaDebug("LIVE-DISPLAY", "maybeAutoStart", {
+      onAir,
+      alreadyStarted: autoStartedRef.current,
+      readyState: mediaRef.current?.readyState ?? null,
+    })
     if (!onAir || autoStartedRef.current) return
     const el = mediaRef.current
     if (!el || el.readyState < 1 /* HAVE_METADATA */) return
@@ -121,6 +154,7 @@ export function LiveMediaMonitor({
   const handleLoaded = useCallback(() => {
     const el = mediaRef.current
     if (!el) return
+    mediaDebug("LIVE-DISPLAY", "loadedmetadata", { readyState: el.readyState }) // TEMP
     setLoadError(null)
     if (media.trimStart) {
       try {
@@ -174,6 +208,7 @@ export function LiveMediaMonitor({
   const togglePlayback = useCallback(() => {
     const el = mediaRef.current
     const out = useBroadcastStore.getState().mediaTransport
+    mediaDebug("LIVE-DISPLAY", "Play/Pause pressed", { echo: out }) // TEMP
     if (out?.playing) {
       el?.pause()
       sendTransport("pause")
@@ -221,7 +256,9 @@ export function LiveMediaMonitor({
     followMediaClock(el, transport, Date.now())
     if (transport.playing) {
       if (el.paused) {
+        mediaDebug("LIVE-DISPLAY", "follow: play()") // TEMP media-debug
         void el.play().catch((err: unknown) => {
+          mediaDebug("LIVE-DISPLAY", "play() rejected", String(err)) // TEMP
           if (err instanceof DOMException && err.name === "AbortError") return
           console.error("[live-media] play() rejected", {
             filePath: media.filePath,

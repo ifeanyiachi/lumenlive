@@ -777,3 +777,54 @@ describe("schedule store undo / redo", () => {
     expect(store().undoHistory[scheduleId]).toBeUndefined()
   })
 })
+
+describe("updateItems", () => {
+  it("patches several items in one update and undoes them in one step", () => {
+    const id = useScheduleStore.getState().createSchedule("Batch")
+    const media = (n: number) =>
+      ({
+        id: `m${n}`,
+        type: "media",
+        label: `Clip ${n}`,
+        mediaAssetId: `asset-${n}`,
+      }) as unknown as ScheduleItem
+    for (const n of [1, 2, 3]) {
+      useScheduleStore.getState().addItem(id, media(n), { dedupe: false })
+    }
+    const before = useScheduleStore
+      .getState()
+      .schedules.find((s) => s.id === id)!.items
+    const seen: unknown[] = []
+    const unsubscribe = useScheduleStore.subscribe((s) => seen.push(s))
+
+    useScheduleStore.getState().updateItems(
+      id,
+      ["m1", "m3"].map((itemId) => ({
+        itemId,
+        patch: { fit: "contain" } as Partial<ScheduleItem>,
+      }))
+    )
+    unsubscribe()
+
+    const after = useScheduleStore
+      .getState()
+      .schedules.find((s) => s.id === id)!.items
+    expect(seen).toHaveLength(1)
+    expect(after.map((i) => (i as { fit?: string }).fit)).toEqual([
+      "contain",
+      undefined,
+      "contain",
+    ])
+    expect(after[1]).toBe(before[1])
+
+    expect(useScheduleStore.getState().undo(id)).toBe(true)
+    const undone = useScheduleStore
+      .getState()
+      .schedules.find((s) => s.id === id)!.items
+    expect(undone.map((i) => (i as { fit?: string }).fit)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ])
+  })
+})

@@ -96,14 +96,26 @@ export function hydrateSchedules(): Promise<void> {
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let pendingSave: Promise<void> = Promise.resolve()
 const SAVE_DEBOUNCE_MS = 500
+/** The `schedules` array last written successfully (null: never). */
+let lastSavedSchedules: ScheduleState["schedules"] | null = null
 
+/**
+ * Save the schedule keys. `schedules` — the large value (every item, including
+ * lexicon cards' data-URL images) — is only sent when its reference changed
+ * since the last successful save; next/previous navigation only changes the
+ * active index, and used to serialize and ship every schedule each step.
+ */
 async function persistSchedules(state: ScheduleState): Promise<void> {
   try {
     const store = await getScheduleStore()
-    await store.set("schedules", state.schedules)
+    const schedules = state.schedules
+    if (schedules !== lastSavedSchedules) {
+      await store.set("schedules", schedules)
+    }
     await store.set("activeScheduleId", state.activeScheduleId)
     await store.set("activeItemIndex", state.activeItemIndex)
     await store.save()
+    lastSavedSchedules = schedules
   } catch {
     console.warn("[schedules] Failed to persist schedules")
   }

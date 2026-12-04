@@ -1,7 +1,11 @@
 import {
   hiddenVideoOwners,
+  releaseUnusedVideos,
   syncVideoPlayback,
 } from "@/lib/slide-renderer/videos"
+
+/** Unused background videos kept warm for quick back-stepping. */
+const SPARE_VIDEOS = 4
 import type { OutputRuntime } from "./runtime"
 
 type PlaybackRuntime = Pick<
@@ -21,6 +25,7 @@ type PlaybackRuntime = Pick<
  * changes what is used (slide, base backdrop, overlays) or what is visible
  * (Black / Logo / Clear, a transparent slide revealing the backdrop). Held
  * videos keep their position, so lifting Black resumes them where they stopped.
+ * Videos no owner uses any more are released beyond a few spares.
  */
 export function refreshVideoPlayback(rt: PlaybackRuntime): void {
   const usage = rt.videoUsageRef.current
@@ -35,4 +40,5 @@ export function refreshVideoPlayback(rt: PlaybackRuntime): void {
     })
   )
   syncVideoPlayback(rt.videoCacheRef.current, usage)
+  releaseUnusedVideos(rt.videoCacheRef.current, usage.inUse(), SPARE_VIDEOS)
 }

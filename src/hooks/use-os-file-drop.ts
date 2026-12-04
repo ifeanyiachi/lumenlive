@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { toast } from "sonner"
 import type { MediaAsset, MediaType } from "@/types/media"
-import { pathsToAssets, filesToAssets, isTauri } from "@/lib/media-import"
+import { filesToAssets, isTauri } from "@/lib/media-import"
+import { pathsToAssets } from "@/services/media-import-service"
+import { useSettingsStore } from "@/stores/settings-store"
 
 /**
  * Global OS file-drop registry.
@@ -55,7 +57,10 @@ function setOverZone(id: string | null) {
 async function dispatchDrop(id: string, paths: string[]) {
   const zone = zones.get(id)
   if (!zone) return
-  const assets = await pathsToAssets(paths)
+  const assets = await pathsToAssets(
+    paths,
+    useSettingsStore.getState().mediaImportMode
+  )
   const accepted = assets.filter((a) => zone.accept.has(a.type))
   if (accepted.length === 0) {
     toast.error("No supported files found")

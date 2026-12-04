@@ -15,6 +15,7 @@ import {
   hydrateBroadcastSession,
 } from "@/stores/broadcast-store"
 import { hydrateMediaStore } from "@/stores/media-store"
+import { startMediaThumbnails } from "@/stores/media-thumbnails"
 import { hydrateSongStore } from "@/stores/song-store"
 import { hydratePresentations } from "@/stores/presentation-store"
 import { hydrateThemes } from "@/stores/themes"
@@ -147,6 +148,9 @@ if (window.location.pathname === "/settings-variations") {
         // already been applied to the analytics gateway; no-ops when opted out or
         // outside Tauri. This is what makes an install count as an active church.
         trackAppLaunched()
+        // Fill in missing media-library thumbnails in the background. Lives
+        // for the app's lifetime (a webview reload recreates this module).
+        startMediaThumbnails()
       }
     })
 }

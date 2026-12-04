@@ -13,6 +13,7 @@ import {
   type MediaFitFields,
 } from "@/lib/media-fit"
 import { cn } from "@/lib/utils"
+import { createFrameBatch, type FrameBatch } from "@/lib/dom/frame-batch"
 import { toast } from "sonner"
 import type {
   MediaScheduleItem,
@@ -117,8 +118,43 @@ export function MediaFitEditor({
     [scheduleId, item]
   )
 
+  // Continuous gestures (the zoom slider, drag-to-pan) fire per pointer
+  // event; batch them into one store write — and one live re-apply — per
+  // frame. The batch is per item: switching item (or unmounting) flushes the
+  // pending update to the item it belongs to.
+  const applyFitRef = useRef(applyFit)
+  useEffect(() => {
+    applyFitRef.current = applyFit
+  })
+  // The slider shows the dragged value at once, before its batched commit.
+  const [zoomDraft, setZoomDraft] = useState<number | null>(null)
+  const fitBatchRef = useRef<FrameBatch<Partial<MediaScheduleItem>> | null>(
+    null
+  )
+  useEffect(() => {
+    const batch = createFrameBatch<Partial<MediaScheduleItem>>((updates) => {
+      applyFitRef.current(updates)
+      setZoomDraft(null)
+    })
+    fitBatchRef.current = batch
+    // Effect cleanups run before the next render's effects, so this flush
+    // still commits through the previous item's applyFit.
+    return () => {
+      batch.flush()
+      if (fitBatchRef.current === batch) fitBatchRef.current = null
+    }
+  }, [scheduleId, item.id])
+  const pushFit = useCallback(
+    (updates: Partial<MediaScheduleItem>) => {
+      const batch = fitBatchRef.current
+      if (batch) batch.push(updates)
+      else applyFit(updates)
+    },
+    [applyFit]
+  )
+
   const fit = item.fit ?? "cover"
-  const zoom = item.zoom ?? 1
+  const zoom = zoomDraft ?? item.zoom ?? 1
   const focalX = item.focalX ?? 0.5
   const focalY = item.focalY ?? 0.5
   const showFocal = fit === "cover" || fit === "zoom"
@@ -129,13 +165,12 @@ export function MediaFitEditor({
       .schedules.find((s) => s.id === scheduleId)
     if (!schedule) return
     const fields = fitFieldsOf(item)
-    let count = 0
-    for (const it of schedule.items) {
-      if (it.type === "media" && it.id !== item.id) {
-        useScheduleStore.getState().updateItem(scheduleId, it.id, fields)
-        count++
-      }
-    }
+    const updates = schedule.items
+      .filter((it) => it.type === "media" && it.id !== item.id)
+      .map((it) => ({ itemId: it.id, patch: fields }))
+    // One store update and one undo step for the whole "apply to all".
+    useScheduleStore.getState().updateItems(scheduleId, updates)
+    const count = updates.length
     toast.success(
       count > 0
         ? t("mediaFit.appliedToOthers", { count })
@@ -156,7 +191,7 @@ export function MediaFitEditor({
           asset={asset}
           item={item}
           onPan={
-            showFocal ? (x, y) => applyFit({ focalX: x, focalY: y }) : undefined
+            showFocal ? (x, y) => pushFit({ focalX: x, focalY: y }) : undefined
           }
         />
 
@@ -186,7 +221,11 @@ export function MediaFitEditor({
               max={3}
               step={0.05}
               value={zoom}
-              onChange={(e) => applyFit({ zoom: Number(e.target.value) })}
+              onChange={(e) => {
+                const next = Number(e.target.value)
+                setZoomDraft(next)
+                pushFit({ zoom: next })
+              }}
               className="h-1 flex-1 cursor-pointer accent-primary"
             />
             <span className="min-w-[2.25rem] shrink-0 text-right text-[0.625rem] text-muted-foreground tabular-nums">

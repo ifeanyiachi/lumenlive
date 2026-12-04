@@ -6,6 +6,9 @@ import {
   ensureVideo,
   hiddenVideoOwners,
   pauseVideosExcept,
+  releaseVideo,
+  releaseVideoCache,
+  releaseUnusedVideos,
   slideVideoSources,
   syncVideoPlayback,
 } from "./videos"
@@ -221,6 +224,39 @@ describe("ensureVideo", () => {
   })
 })
 
+describe("releaseUnusedVideos", () => {
+  const releasable = () =>
+    Object.assign(fakeVideo(), { removeAttribute: vi.fn() })
+
+  it("releases the oldest unused videos beyond the spare count, never one in use", () => {
+    const v = {
+      old: releasable(),
+      live: releasable(),
+      mid: releasable(),
+      recent: releasable(),
+    }
+    const cache = new Map(Object.entries(v)) as unknown as Map<
+      string,
+      HTMLVideoElement
+    >
+    releaseUnusedVideos(cache, new Set(["live"]), 1)
+    expect([...cache.keys()]).toEqual(["live", "recent"])
+    expect(v.old.removeAttribute).toHaveBeenCalledWith("src")
+    expect(v.mid.removeAttribute).toHaveBeenCalledWith("src")
+    expect(v.live.removeAttribute).not.toHaveBeenCalled()
+    expect(v.recent.removeAttribute).not.toHaveBeenCalled()
+  })
+
+  it("keeps everything while the unused count is within the spare", () => {
+    const cache = new Map([["a", releasable()]]) as unknown as Map<
+      string,
+      HTMLVideoElement
+    >
+    releaseUnusedVideos(cache, new Set(), 4)
+    expect(cache.size).toBe(1)
+  })
+})
+
 describe("pauseVideosExcept", () => {
   it("pauses only videos outside the keep set", () => {
     const keep = fakeVideo()
@@ -232,6 +268,36 @@ describe("pauseVideosExcept", () => {
     pauseVideosExcept(cache, new Set(["keep.mp4"]))
     expect(keep.pause).not.toHaveBeenCalled()
     expect(drop.pause).toHaveBeenCalled()
+  })
+})
+
+describe("releaseVideo / releaseVideoCache", () => {
+  const releasable = () =>
+    Object.assign(fakeVideo({ onloadeddata: () => {}, onerror: () => {} }), {
+      removeAttribute: vi.fn(),
+    })
+
+  it("pauses, detaches the source, reloads, and drops handlers", () => {
+    const v = releasable()
+    releaseVideo(v as unknown as HTMLVideoElement)
+    expect(v.pause).toHaveBeenCalled()
+    expect(v.removeAttribute).toHaveBeenCalledWith("src")
+    expect(v.load).toHaveBeenCalled()
+    expect(v.onloadeddata).toBeNull()
+    expect(v.onerror).toBeNull()
+  })
+
+  it("releases every cached video and empties the cache", () => {
+    const a = releasable()
+    const b = releasable()
+    const cache = new Map([
+      ["a.mp4", a],
+      ["b.mp4", b],
+    ]) as unknown as Map<string, HTMLVideoElement>
+    releaseVideoCache(cache)
+    expect(a.removeAttribute).toHaveBeenCalledWith("src")
+    expect(b.removeAttribute).toHaveBeenCalledWith("src")
+    expect(cache.size).toBe(0)
   })
 })
 

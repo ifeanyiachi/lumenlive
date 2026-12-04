@@ -21,7 +21,9 @@ export function MediaFitBackdrop({
     return (
       <div
         className="pointer-events-none absolute inset-0"
-        style={{ backgroundColor: media.containBackgroundColor || CONTENT_COLORS.black }}
+        style={{
+          backgroundColor: media.containBackgroundColor || CONTENT_COLORS.black,
+        }}
       />
     )
   }
